@@ -34,16 +34,31 @@ vyuh-monitoring = { path = "../../crates/monitoring" }
 # Live-controller integration (only pulled in with --features live).
 vyuh-controller = { path = "../../crates/controller", optional = true }
 vyuh-config = { path = "../../crates/config", optional = true }
-tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"], optional = true }
+# Admin tooling the new GUI pages drive (also live-only): PKI generation,
+# standalone SOCKS5 / HTTP CONNECT proxies.
+vyuh-transport = { path = "../../crates/transport", optional = true }
+vyuh-socks5 = { path = "../../crates/socks5", optional = true }
+vyuh-http-proxy = { path = "../../crates/http_proxy", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros", "net"], optional = true }
 tracing = { version = "0.1", optional = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
 
 [features]
-# `live` is the documented path to a real controller: enabling it embeds a real
-# vyuh_controller::Controller and serves its data in Live mode. Off by default so
-# the GUI builds and runs fast without the full networking stack.
-default = []
-live = ["dep:vyuh-controller", "dep:vyuh-config", "dep:tokio", "dep:tracing", "dep:tracing-subscriber"]
+# `live` embeds a real vyuh_controller::Controller and the operator tooling
+# (PKI, proxies). It is ON by default: the app serves only real controller data
+# — there is no demo/mock mode. Build with `--no-default-features` for a minimal
+# shell that compiles without the networking stack (every read is "not connected").
+default = ["live"]
+live = [
+    "dep:vyuh-controller",
+    "dep:vyuh-config",
+    "dep:vyuh-transport",
+    "dep:vyuh-socks5",
+    "dep:vyuh-http-proxy",
+    "dep:tokio",
+    "dep:tracing",
+    "dep:tracing-subscriber",
+]
 
 [profile.release]
 panic = "abort"
@@ -51,3 +66,6 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+[dev-dependencies]
+toml = "0.8"

@@ -8,7 +8,6 @@ import { Panel, PanelHeader } from "@/components/common/Panel";
 import { SearchInput } from "@/components/common/SearchInput";
 import { KeyValue } from "@/components/common/KeyValue";
 import { StatusDot } from "@/components/common/StatusDot";
-import { DataSourceBadge } from "@/components/common/DataSourceBadge";
 import { EmptyState } from "@/components/common/EmptyState";
 import { TopologyExplorer, type TopoFilters, type TopoSelection } from "@/components/topology/TopologyExplorer";
 import { buildTopology } from "@/lib/topologyModel";
@@ -24,7 +23,7 @@ const TOGGLES: { key: keyof TopoFilters; label: string }[] = [
 ];
 
 export function TopologyPage() {
-  const { agents, tunnels, routes, cluster, source } = useDataStore();
+  const { agents, tunnels, routes, cluster } = useDataStore();
   const [selection, setSelection] = useState<TopoSelection>(null);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<TopoFilters>({
@@ -35,11 +34,11 @@ export function TopologyPage() {
     onlineOnly: false,
   });
 
-  const controllerOnline = source === "live" ? cluster?.controller_online ?? false : true;
+  const controllerOnline = cluster?.controller_online ?? false;
 
   const model = useMemo(
-    () => buildTopology(agents, tunnels, routes, source, controllerOnline),
-    [agents, tunnels, routes, source, controllerOnline],
+    () => buildTopology(agents, tunnels, routes, controllerOnline),
+    [agents, tunnels, routes, controllerOnline],
   );
 
   const selectedId =
@@ -57,7 +56,6 @@ export function TopologyPage() {
           subtitle="Live, backend-driven graph of operator, controller, agents, tunnels, routes and reachable networks."
           actions={
             <>
-              <DataSourceBadge source={source} />
               <SearchInput value={search} onChange={setSearch} placeholder="Find node / tunnel…" className="w-48" />
             </>
           }

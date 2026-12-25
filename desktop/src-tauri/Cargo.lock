@@ -4423,13 +4423,27 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "tokio",
+ "toml 0.8.23",
  "tracing",
  "tracing-subscriber",
  "uuid",
  "vyuh-config",
  "vyuh-controller",
  "vyuh-core",
+ "vyuh-http-proxy",
  "vyuh-monitoring",
+ "vyuh-socks5",
+ "vyuh-transport",
+]
+
+[[package]]
+name = "vyuh-http-proxy"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.24",
+ "tokio",
+ "tracing",
+ "vyuh-socks5",
 ]
 
 [[package]]

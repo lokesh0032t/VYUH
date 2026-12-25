@@ -1,32 +1,32 @@
-// Service layer: the single boundary between UI and backend.
-// Inside Tauri it calls Rust commands via IPC; under plain Vite (browser
-// preview / screenshots) it falls back to the mock mirror. UI components never
-// import mocks or `invoke` directly — only this module.
+// Service layer: the single boundary between UI and backend. It calls the Rust
+// commands via Tauri IPC; there is no demo/mock data. Under plain Vite (browser
+// preview with no Tauri runtime) reads return empty "not connected" values so
+// the shell is navigable, and actions throw a clear error. UI components never
+// call `invoke` directly — only this module.
 
 import type {
   Agent,
   ClusterStatus,
   DiagnosticCheck,
   EventItem,
-  MetricPoint,
   MonitorSeries,
   Route,
   SystemStats,
   Topology,
   Tunnel,
-  DataSource,
   LiveStatus,
   ConnectParams,
   GeneratePkiParams,
   GeneratePkiResult,
   GenerateAgentParams,
   GenerateAgentResult,
+  BuildAgentParams,
+  BuildAgentResult,
   ProxyParams,
   ProxyStatus,
   ReverseListener,
   AgentChainLink,
 } from "@/types";
-import * as mock from "./mock";
 
 export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -37,80 +37,71 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   return api.invoke<T>(cmd, args);
 }
 
-// Browser-side rolling history so the Monitor charts work in preview too.
-const HIST_CAP = 120;
-const hist = {
-  cpu: [] as MetricPoint[],
-  mem: [] as MetricPoint[],
-  net_rx: [] as MetricPoint[],
-  net_tx: [] as MetricPoint[],
-  thr_rx: [] as MetricPoint[],
-  thr_tx: [] as MetricPoint[],
-};
-function push(series: MetricPoint[], t: number, v: number) {
-  series.push({ t, v });
-  if (series.length > HIST_CAP) series.splice(0, series.length - HIST_CAP);
+/// Read a value from the backend, or a "not connected" fallback in browser preview.
+function read<T>(cmd: string, fallback: T, args?: Record<string, unknown>): Promise<T> {
+  return isTauri() ? invoke<T>(cmd, args) : Promise.resolve(fallback);
 }
 
+const disconnectedCluster: ClusterStatus = {
+  controller_online: false,
+  controller_addr: "\u2014",
+  controller_version: "",
+  agents_total: 0,
+  agents_online: 0,
+  tunnels_active: 0,
+  routes_installed: 0,
+  uptime_secs: 0,
+};
+
+const emptySeries: MonitorSeries = {
+  cpu: [],
+  mem: [],
+  net_rx: [],
+  net_tx: [],
+  throughput_rx: [],
+  throughput_tx: [],
+};
+
+const unavailableStats: SystemStats = {
+  available: false,
+  cpu_pct: 0,
+  mem_used_mb: 0,
+  mem_total_mb: 0,
+  mem_pct: 0,
+  net_rx_bps: 0,
+  net_tx_bps: 0,
+};
+
 export const api = {
-  async getDataSource(): Promise<DataSource> {
-    return isTauri() ? invoke<DataSource>("get_data_source") : "demo";
-  },
-  async setDataSource(source: DataSource): Promise<DataSource> {
-    return isTauri() ? invoke<DataSource>("set_data_source", { source }) : source;
-  },
   async getClusterStatus(): Promise<ClusterStatus> {
-    return isTauri() ? invoke<ClusterStatus>("get_cluster_status") : mock.mockCluster();
+    return read<ClusterStatus>("get_cluster_status", disconnectedCluster);
   },
   async listAgents(): Promise<Agent[]> {
-    return isTauri() ? invoke<Agent[]>("list_agents") : mock.mockAgents();
+    return read<Agent[]>("list_agents", []);
   },
   async getAgent(id: string): Promise<Agent | null> {
-    if (isTauri()) return invoke<Agent | null>("get_agent", { id });
-    return mock.mockAgents().find((a) => a.id === id || a.full_id === id) ?? null;
+    return read<Agent | null>("get_agent", null, { id });
   },
   async listTunnels(): Promise<Tunnel[]> {
-    return isTauri() ? invoke<Tunnel[]>("list_tunnels") : mock.mockTunnels();
+    return read<Tunnel[]>("list_tunnels", []);
   },
   async listRoutes(): Promise<Route[]> {
-    return isTauri() ? invoke<Route[]>("list_routes") : mock.mockRoutes();
+    return read<Route[]>("list_routes", []);
   },
   async listEvents(): Promise<EventItem[]> {
-    return isTauri() ? invoke<EventItem[]>("list_events") : mock.mockEvents();
+    return read<EventItem[]>("list_events", []);
   },
   async getTopology(): Promise<Topology> {
-    return isTauri() ? invoke<Topology>("get_topology") : mock.mockTopology();
+    return read<Topology>("get_topology", { nodes: [], edges: [] });
   },
   async getDiagnostics(): Promise<DiagnosticCheck[]> {
-    return isTauri() ? invoke<DiagnosticCheck[]>("get_diagnostics") : mock.mockDiagnostics();
+    return read<DiagnosticCheck[]>("get_diagnostics", []);
   },
   async getSystemStats(): Promise<SystemStats> {
-    if (isTauri()) return invoke<SystemStats>("get_system_stats");
-    const s = mock.mockSystemStats();
-    const t = Date.now();
-    push(hist.cpu, t, Math.round(s.cpu_pct * 10) / 10);
-    push(hist.mem, t, Math.round(s.mem_pct * 10) / 10);
-    push(hist.net_rx, t, s.net_rx_bps);
-    push(hist.net_tx, t, s.net_tx_bps);
-    const tun = mock.mockTunnels();
-    const txBase = tun.reduce((a, x) => a + x.bytes_tx, 0) / 600;
-    const rxBase = tun.reduce((a, x) => a + x.bytes_rx, 0) / 600;
-    const w = ((t / 500) % 20) / 20;
-    push(hist.thr_rx, t, rxBase * (0.85 + w * 0.3));
-    push(hist.thr_tx, t, txBase * (0.85 + w * 0.3));
-    return s;
+    return read<SystemStats>("get_system_stats", unavailableStats);
   },
   async getMonitorSeries(): Promise<MonitorSeries> {
-    if (isTauri()) return invoke<MonitorSeries>("get_monitor_series");
-    return {
-      source: "demo",
-      cpu: [...hist.cpu],
-      mem: [...hist.mem],
-      net_rx: [...hist.net_rx],
-      net_tx: [...hist.net_tx],
-      throughput_rx: [...hist.thr_rx],
-      throughput_tx: [...hist.thr_tx],
-    };
+    return read<MonitorSeries>("get_monitor_series", emptySeries);
   },
 
   async getLiveStatus(): Promise<LiveStatus> {
@@ -142,52 +133,46 @@ export const api = {
     throw new Error("Agent termination requires the native app connected to a live controller.");
   },
 
-  // ---- Tooling commands (frontend placeholders) ----
-  // These invoke Rust commands that are not implemented yet. Under plain Vite
-  // (browser preview / screenshots) they return clearly-labeled demonstration
-  // results so the forms are navigable; the native `live` build will replace
-  // each with a real backend call.
+  // ---- Operator tooling ----
+  // These call real Rust commands (live build). In browser preview (no Tauri
+  // runtime) they throw a clear error rather than fabricate a result.
 
   async generatePki(params: GeneratePkiParams): Promise<GeneratePkiResult> {
     if (isTauri()) return invoke<GeneratePkiResult>("generate_pki", { params });
-    const dir = params.outputDir.replace(/\/+$/, "") || "./pki";
-    const clients = Array.from({ length: Math.max(0, params.clientCount) }, (_, i) => `${dir}/client-${i + 1}.pem`);
-    return { files: [`${dir}/ca.pem`, `${dir}/ca.key`, `${dir}/controller.pem`, `${dir}/controller.key`, ...clients] };
+    throw new Error(NATIVE_ONLY);
   },
 
   async generateAgentConfig(params: GenerateAgentParams): Promise<GenerateAgentResult> {
     if (isTauri()) return invoke<GenerateAgentResult>("generate_agent_config", { params });
-    return { path: params.outputPath || "./agent-config.toml", bytes: 1842 };
+    throw new Error(NATIVE_ONLY);
+  },
+
+  async buildAgentBinary(params: BuildAgentParams): Promise<BuildAgentResult> {
+    if (isTauri()) return invoke<BuildAgentResult>("build_agent_binary", { params });
+    throw new Error(NATIVE_ONLY);
   },
 
   async startSocks5(params: ProxyParams): Promise<ProxyStatus> {
     if (isTauri()) return invoke<ProxyStatus>("start_socks5", { params });
-    return { running: true, listen: `${params.listen}:${params.port}`, connections: 0, bytes_in: 0, bytes_out: 0 };
+    throw new Error(NATIVE_ONLY);
   },
   async stopSocks5(): Promise<ProxyStatus> {
     if (isTauri()) return invoke<ProxyStatus>("stop_socks5");
-    return { running: false, listen: "", connections: 0, bytes_in: 0, bytes_out: 0 };
+    throw new Error(NATIVE_ONLY);
   },
 
   async startHttpProxy(params: ProxyParams): Promise<ProxyStatus> {
     if (isTauri()) return invoke<ProxyStatus>("start_http_proxy", { params });
-    return { running: true, listen: `${params.listen}:${params.port}`, connections: 0, bytes_in: 0, bytes_out: 0 };
+    throw new Error(NATIVE_ONLY);
   },
   async stopHttpProxy(): Promise<ProxyStatus> {
     if (isTauri()) return invoke<ProxyStatus>("stop_http_proxy");
-    return { running: false, listen: "", connections: 0, bytes_in: 0, bytes_out: 0 };
+    throw new Error(NATIVE_ONLY);
   },
 
   async createReverseListener(p: { nodeId: string; nodeName: string; remoteBind: string; forwardTo: string }): Promise<ReverseListener> {
     if (isTauri()) return invoke<ReverseListener>("create_reverse_listener", { nodeId: p.nodeId, remoteBind: p.remoteBind, forwardTo: p.forwardTo });
-    return {
-      id: Math.random().toString(36).slice(2, 8),
-      node_id: p.nodeId,
-      node_name: p.nodeName,
-      remote_bind: p.remoteBind,
-      forward_to: p.forwardTo,
-      connections: 0,
-    };
+    throw new Error(NATIVE_ONLY);
   },
   async closeReverseListener(id: string): Promise<void> {
     if (isTauri()) return invoke<void>("close_reverse_listener", { id });
@@ -195,13 +180,8 @@ export const api = {
 
   async createAgentChain(p: { upstreamId: string; upstreamName: string; downstreamId: string; downstreamName: string }): Promise<AgentChainLink> {
     if (isTauri()) return invoke<AgentChainLink>("create_agent_chain", { upstreamId: p.upstreamId, downstreamId: p.downstreamId });
-    return {
-      id: Math.random().toString(36).slice(2, 8),
-      upstream_id: p.upstreamId,
-      upstream_name: p.upstreamName,
-      downstream_id: p.downstreamId,
-      downstream_name: p.downstreamName,
-      hops: 2,
-    };
+    throw new Error(NATIVE_ONLY);
   },
 };
+
+const NATIVE_ONLY = "This action is only available in the native VYUH desktop app.";

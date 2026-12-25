@@ -5,7 +5,6 @@ import { useDataStore } from "@/stores/data";
 import { isTauri } from "@/services/api";
 import { VyuhMark } from "@/components/common/VyuhLogo";
 import { StatusDot } from "@/components/common/StatusDot";
-import { DataSourceBadge } from "@/components/common/DataSourceBadge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,10 +14,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SeverityBadge } from "@/components/common/badges";
 import { relativeAgo } from "@/lib/format";
-import type { DataSource } from "@/types";
 
 function Clock() {
   const [now, setNow] = useState(new Date());
@@ -55,12 +52,8 @@ export function Header() {
   const { toggleTheme, theme, toggleSidebar } = useUiStore();
   const cluster = useDataStore((s) => s.cluster);
   const events = useDataStore((s) => s.events);
-  const setSource = useDataStore((s) => s.setSource);
-  const source = useDataStore((s) => s.source);
 
   const alerts = events.filter((e) => e.severity !== "info").slice(0, 6);
-
-  const toggleSource = () => setSource((source === "demo" ? "live" : "demo") as DataSource);
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-panel px-4">
@@ -96,16 +89,6 @@ export function Header() {
 
         <div className="h-7 w-px bg-border" />
         <Clock />
-
-        {/* Data source toggle (honest provenance) */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button onClick={toggleSource}>
-              <DataSourceBadge source={source} />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>Toggle demo / live backend source</TooltipContent>
-        </Tooltip>
 
         {/* Notifications */}
         <DropdownMenu>

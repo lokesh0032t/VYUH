@@ -5,7 +5,6 @@ import { useUiStore } from "@/stores/ui";
 import { Panel, PanelHeader } from "@/components/common/Panel";
 import { StatTile } from "@/components/common/StatTile";
 import { StatusDot } from "@/components/common/StatusDot";
-import { DataSourceBadge } from "@/components/common/DataSourceBadge";
 import { NetworkGraph } from "@/components/topology/NetworkGraph";
 import { AgentDetailPanel } from "@/components/dashboard/AgentDetailPanel";
 import { AgentsTable } from "@/components/dashboard/AgentsTable";
@@ -37,7 +36,7 @@ function Legend() {
 }
 
 export function Overview() {
-  const { cluster, agents, tunnels, events, topology, stats, series, source } = useDataStore();
+  const { cluster, agents, tunnels, events, topology, stats, series } = useDataStore();
   const { selectedAgentId, selectAgent, setScreen } = useUiStore();
 
   const selected = useMemo(() => {
@@ -101,7 +100,7 @@ export function Overview() {
           </Panel>
 
           <Panel>
-            <PanelHeader title="Recent events" icon={<Activity />} actions={<DataSourceBadge source={source} />} />
+            <PanelHeader title="Recent events" icon={<Activity />} />
             <div className="max-h-[320px] overflow-y-auto">
               <RecentEvents events={events} limit={9} />
             </div>

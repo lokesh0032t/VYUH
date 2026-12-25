@@ -1,9 +1,6 @@
 // TypeScript mirror of the Rust DTO contract (src-tauri/src/dto.rs).
 
-export type DataSource = "demo" | "live";
-
 export interface ClusterStatus {
-  source: DataSource;
   controller_online: boolean;
   controller_addr: string;
   controller_version: string;
@@ -114,7 +111,6 @@ export interface SystemStats {
 }
 
 export interface MonitorSeries {
-  source: DataSource;
   cpu: MetricPoint[];
   mem: MetricPoint[];
   net_rx: MetricPoint[];
@@ -141,7 +137,6 @@ export interface TopoEdge {
 }
 
 export interface Topology {
-  source: DataSource;
   nodes: TopoNode[];
   edges: TopoEdge[];
 }
@@ -197,6 +192,23 @@ export interface GenerateAgentParams {
 export interface GenerateAgentResult {
   path: string;
   bytes: number;
+}
+
+// Compile a standalone agent binary with certs + controller address baked in.
+export interface BuildAgentParams {
+  caCert: string;
+  caKey: string;
+  serverAddr: string;
+  serverName: string;
+  target: "linux" | "windows";
+  outputPath: string;
+}
+
+export interface BuildAgentResult {
+  path: string;
+  bytes: number;
+  target: string;
+  agentId: string;
 }
 
 export interface ProxyParams {

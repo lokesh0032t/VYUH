@@ -5,20 +5,8 @@
 
 use serde::Serialize;
 
-/// Where the currently served data comes from. The UI shows this prominently
-/// so demonstration data is never mistaken for live backend state.
-#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum DataSource {
-    /// Clearly-labeled demonstration data (no live controller attached).
-    Demo,
-    /// Backed by a live `vyuh_controller::Controller`.
-    Live,
-}
-
 #[derive(Serialize, Clone)]
 pub struct ClusterStatus {
-    pub source: DataSource,
     pub controller_online: bool,
     pub controller_addr: String,
     pub controller_version: String,
@@ -126,7 +114,6 @@ pub struct SystemStats {
 
 #[derive(Serialize, Clone)]
 pub struct MonitorSeries {
-    pub source: DataSource,
     pub cpu: Vec<MetricPoint>,
     pub mem: Vec<MetricPoint>,
     pub net_rx: Vec<MetricPoint>,
@@ -157,7 +144,6 @@ pub struct TopoEdge {
 
 #[derive(Serialize, Clone)]
 pub struct Topology {
-    pub source: DataSource,
     pub nodes: Vec<TopoNode>,
     pub edges: Vec<TopoEdge>,
 }
@@ -169,4 +155,63 @@ pub struct DiagnosticCheck {
     pub name: String,
     pub status: String, // "ok" | "warn" | "error" | "unknown"
     pub detail: String,
+}
+
+// ---- Tooling DTOs (PKI / agent config / proxies / listeners / chains) -------
+// These mirror the frontend's `src/types/index.ts` tooling shapes so the native
+// `live` build fulfils the exact contract the demo/browser mock returns.
+
+/// Result of `generate_pki`: the absolute paths of every file written.
+#[derive(Serialize, Clone)]
+pub struct GeneratePkiResult {
+    pub files: Vec<String>,
+}
+
+/// Result of `generate_agent_config`: the bundle path and its size in bytes.
+#[derive(Serialize, Clone)]
+pub struct GenerateAgentResult {
+    pub path: String,
+    pub bytes: u64,
+}
+
+/// Result of `build_agent_binary`: the compiled standalone agent executable.
+#[derive(Serialize, Clone)]
+pub struct BuildAgentResult {
+    pub path: String,
+    pub bytes: u64,
+    pub target: String,
+    pub agent_id: String,
+}
+
+/// Live status of a standalone proxy (SOCKS5 or HTTP CONNECT) started from the
+/// desktop app. Byte/connection counters come from the server's real atomics.
+#[derive(Serialize, Clone)]
+pub struct ProxyStatus {
+    pub running: bool,
+    pub listen: String,
+    pub connections: u64,
+    pub bytes_in: u64,
+    pub bytes_out: u64,
+}
+
+/// A reverse (agent-bound) listener opened through the controller.
+#[derive(Serialize, Clone)]
+pub struct ReverseListener {
+    pub id: String,
+    pub node_id: String,
+    pub node_name: String,
+    pub remote_bind: String,
+    pub forward_to: String,
+    pub connections: u64,
+}
+
+/// An agent-to-agent chain (double pivot) relay opened through the controller.
+#[derive(Serialize, Clone)]
+pub struct AgentChainLink {
+    pub id: String,
+    pub upstream_id: String,
+    pub upstream_name: String,
+    pub downstream_id: String,
+    pub downstream_name: String,
+    pub hops: u32,
 }
