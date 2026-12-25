@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, Download, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { api } from "@/services/api";
 import { useDataStore } from "@/stores/data";
 import { useToast } from "@/stores/toast";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -21,6 +22,7 @@ export function Logs() {
   const [sourceFilter, setSourceFilter] = useState("all");
   const [refFilter, setRefFilter] = useState("all"); // all | agents | tunnels | <id>
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   // Distinct sources (components) and referenced ids, for the filter dropdowns.
   const sources = useMemo(
@@ -50,6 +52,22 @@ export function Logs() {
       })
       .sort((a, b) => b.at_ms - a.at_ms);
   }, [events, search, sev, sourceFilter, refFilter]);
+
+  const doExport = async () => {
+    if (rows.length === 0) {
+      push({ tone: "warn", title: "Nothing to export", description: "No log entries match the current filters." });
+      return;
+    }
+    setExporting(true);
+    try {
+      const path = await api.exportLogs(rows, "json");
+      push({ tone: "success", title: "Logs exported", description: `${rows.length} entries written to ${path}` });
+    } catch (e) {
+      push({ tone: "error", title: "Export failed", description: String(e instanceof Error ? e.message : e) });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="flex h-full flex-col">
@@ -84,8 +102,8 @@ export function Logs() {
                 </SelectContent>
               </Select>
               <SearchInput value={search} onChange={setSearch} placeholder="Search logs…" className="w-48" />
-              <Button variant="outline" size="sm" onClick={() => push({ tone: "success", title: "Export started", description: `${rows.length} entries queued for export.` })}>
-                <Download className="h-3.5 w-3.5" /> Export
+              <Button variant="outline" size="sm" onClick={doExport} disabled={exporting}>
+                <Download className="h-3.5 w-3.5" /> {exporting ? "Exporting…" : "Export"}
               </Button>
             </>
           }

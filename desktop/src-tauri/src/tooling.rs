@@ -590,6 +590,18 @@ impl ProxyManager {
             stopped()
         }
     }
+
+    /// Current SOCKS5 proxy status — running (with live stats) or stopped. The
+    /// GUI polls this on mount so navigating away and back reflects the real
+    /// backend state instead of resetting to "Stopped".
+    pub fn socks5_status(&self) -> ProxyStatus {
+        self.socks5.lock().unwrap().as_ref().map(|r| r.status()).unwrap_or_else(stopped)
+    }
+
+    /// Current HTTP CONNECT proxy status — running (with live stats) or stopped.
+    pub fn http_status(&self) -> ProxyStatus {
+        self.http.lock().unwrap().as_ref().map(|r| r.status()).unwrap_or_else(stopped)
+    }
 }
 
 #[cfg(test)]

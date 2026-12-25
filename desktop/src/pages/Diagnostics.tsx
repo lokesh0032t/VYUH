@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { CheckCircle2, CircleAlert, CircleX, HelpCircle, Play, Stethoscope } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDataStore } from "@/stores/data";
@@ -17,8 +17,23 @@ const statusMap = {
 };
 
 export function Diagnostics() {
-  const { diagnostics } = useDataStore();
+  const { diagnostics, refreshSlow } = useDataStore();
   const push = useToast((s) => s.push);
+  const [running, setRunning] = useState(false);
+
+  const runAll = async () => {
+    setRunning(true);
+    try {
+      // Re-evaluate the checks against current controller state.
+      await refreshSlow();
+      const n = useDataStore.getState().diagnostics.length;
+      push({ tone: "success", title: "Diagnostics run complete", description: `${n} checks evaluated.` });
+    } catch (e) {
+      push({ tone: "error", title: "Diagnostics failed", description: String(e instanceof Error ? e.message : e) });
+    } finally {
+      setRunning(false);
+    }
+  };
 
   const grouped = useMemo(() => {
     const m = new Map<string, DiagnosticCheck[]>();
@@ -42,8 +57,8 @@ export function Diagnostics() {
           title="Diagnostics"
           subtitle="Health of the controller, agents, tunnels, routing and network."
           actions={
-            <Button size="sm" onClick={() => push({ tone: "success", title: "Diagnostics run complete", description: `${diagnostics.length} checks evaluated.` })}>
-              <Play className="h-3.5 w-3.5" /> Run all checks
+            <Button size="sm" onClick={runAll} disabled={running}>
+              <Play className="h-3.5 w-3.5" /> {running ? "Running…" : "Run all checks"}
             </Button>
           }
         />

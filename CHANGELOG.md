@@ -8,6 +8,43 @@ tracked separately in `docs/PROTOCOL.md`.
 
 Protocol version: 1.1
 
+### Fixed — known GUI & backend bugs (2026-12-25)
+- **Agent "Terminate" now actually ends the session.** The desktop Terminate
+  action called the controller's *abrupt* `disconnect_agent`, which only dropped
+  the mux handle — the agent's reconnect loop re-registered seconds later on the
+  same socket, so the UI showed it bouncing back Online and new tunnels failed
+  with "agent not connected". It now calls `disconnect_agent_graceful`, which
+  sends the agent a `Goodbye` (terminal: the agent logs a clean shutdown and
+  does not reconnect). Bounded by a timeout so a wedged agent can't hang it.
+- **Routes screen shows real routes.** The controller now tracks the kernel
+  routes it installs for routed TUN tunnels (`Controller::routes()` →
+  `RouteView`) and removes them when the owning tunnel closes. The desktop
+  `list_routes` command surfaces them (with conflict detection), and the cluster
+  status `routes_installed` count is wired to the real number. Previously the
+  screen was always empty.
+- **TUN capability check honors `CAP_NET_ADMIN`.** `vyuh_tun::can_create_tun()`
+  gated on `euid == 0`, so the documented `setcap cap_net_admin+ep` workflow
+  never worked for a non-root operator. It now reads the process's effective
+  capability set from `/proc/self/status` (`CapEff`) and tests the
+  `CAP_NET_ADMIN` bit, falling back to the euid check only if that is
+  unreadable.
+- **Proxy status survives navigation.** The SOCKS5 / HTTP proxy pages kept
+  running state only in component-local state, so leaving the page and returning
+  showed "Stopped" while the proxy was still bound. New `get_socks5_status` /
+  `get_http_proxy_status` commands report the live status, and the panel polls
+  them on mount.
+- **Logs Export writes a file.** The Export button was a no-op toast; it now
+  writes the current (filtered) log view to `~/.vyuh/exports/vyuh-logs-*.json`
+  (or `.csv`) via a new `export_logs` command and reports the path.
+- **Connect-controller defaults match the embedded controller.** The form
+  defaulted to `0.0.0.0:8443` with `/etc/vyuh/pki` paths, which do not match the
+  auto-started controller (`127.0.0.1:11601`) or its dev certificate (valid for
+  `localhost`/`127.0.0.1`). A new `get_connect_defaults` command seeds the form
+  with the real listen address and dev-PKI paths, so the defaults connect.
+- **Other no-op controls wired.** Diagnostics "Run all checks" now re-evaluates
+  the checks against current controller state; the Agents refresh icon now
+  refetches inventory and live counters.
+
 ### Added — cross-platform packaging (2026-12-24)
 - **Distributable packages** for the `vyuh` CLI and the standalone `vyuh-agent`,
   built into `dist/`: Debian/Ubuntu `.deb` (amd64 + arm64), RHEL/Fedora `.rpm`

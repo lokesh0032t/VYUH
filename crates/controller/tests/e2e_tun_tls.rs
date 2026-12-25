@@ -127,6 +127,16 @@ async fn tun_tunnel_opens_over_tls() {
     assert_eq!(t.kind, "tun");
     assert_eq!(t.stats().bytes_client_to_target, 0);
 
+    // The installed route is surfaced for operator status (the Routes screen),
+    // bound to this tunnel and this agent.
+    let routes = controller.routes();
+    let r = routes.iter().find(|r| r.tunnel_id == tid).expect("route recorded");
+    assert_eq!(r.network, Ipv4Addr::new(10, 91, 0, 0));
+    assert_eq!(r.prefix_len, 24);
+    assert_eq!(r.agent_id, pki.agent_id);
+    assert_eq!(r.dev, "vyuhtls0");
+    assert!(r.installed);
+
     // A datagram routed into the subnet is emitted into the TUN and carried
     // toward the agent; the outbound byte counter must reflect it.
     let sock = UdpSocket::bind("0.0.0.0:0").unwrap();
@@ -146,6 +156,14 @@ async fn tun_tunnel_opens_over_tls() {
         }
     }
     assert!(counted >= 28 + 5, "outbound bytes should count the IP/UDP packet, got {counted}");
+
+    // Closing the tunnel removes its route from the surfaced set (the kernel
+    // drops the route with the interface).
+    controller.close_tunnel(tid).expect("close tunnel");
+    assert!(
+        controller.routes().iter().all(|r| r.tunnel_id != tid),
+        "route should be gone after the tunnel closes",
+    );
 
     agent_task.abort();
 }

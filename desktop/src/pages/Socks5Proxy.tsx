@@ -11,6 +11,7 @@ export function Socks5Proxy() {
       defaultPort={1080}
       start={api.startSocks5}
       stop={api.stopSocks5}
+      fetchStatus={api.getSocks5Status}
     />
   );
 }

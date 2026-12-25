@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Power, RefreshCw, Terminal, Users } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useDataStore } from "@/stores/data";
 import { useUiStore } from "@/stores/ui";
 import { useToast } from "@/stores/toast";
@@ -15,9 +16,22 @@ import { ConfirmDialog } from "@/components/dialogs/ConfirmDialog";
 import { OsIcon } from "@/components/common/badges";
 
 export function Agents() {
-  const { agents, tunnels, series, refreshFast } = useDataStore();
+  const { agents, tunnels, series, refreshFast, refreshSlow } = useDataStore();
   const { selectedAgentId, selectAgent } = useUiStore();
   const push = useToast((s) => s.push);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const doRefresh = async () => {
+    setRefreshing(true);
+    try {
+      // Pull fresh agent inventory + live counters from the controller.
+      await Promise.all([refreshSlow(), refreshFast()]);
+    } catch (e) {
+      push({ tone: "error", title: "Refresh failed", description: String(e instanceof Error ? e.message : e) });
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const doTerminate = async () => {
     setConfirmKill(false);
@@ -89,7 +103,7 @@ export function Agents() {
             actions={
               selected && (
                 <>
-                  <Button variant="ghost" size="icon-sm" className="text-muted-foreground" title="Refresh metadata"><RefreshCw className="h-3.5 w-3.5" /></Button>
+                  <Button variant="ghost" size="icon-sm" className="text-muted-foreground" title="Refresh metadata" onClick={doRefresh} disabled={refreshing}><RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} /></Button>
                   <Button variant="ghost" size="icon-sm" className="text-offline" title="Terminate agent session" onClick={() => setConfirmKill(true)} disabled={selected.status === "offline"}>
                     <Power className="h-3.5 w-3.5" />
                   </Button>

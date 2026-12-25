@@ -11,6 +11,7 @@ export function HttpProxy() {
       defaultPort={8080}
       start={api.startHttpProxy}
       stop={api.stopHttpProxy}
+      fetchStatus={api.getHttpProxyStatus}
     />
   );
 }

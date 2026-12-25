@@ -268,7 +268,7 @@ impl LiveState {
                 agents_total: snap.agents.len() as u32,
                 agents_online: online,
                 tunnels_active: l.controller.tunnels().len() as u32,
-                routes_installed: 0,
+                routes_installed: l.controller.routes().iter().filter(|r| r.installed).count() as u32,
                 uptime_secs: l.started.elapsed().map(|d| d.as_secs()).unwrap_or(0),
             }
         })
@@ -385,12 +385,65 @@ impl LiveState {
     }
 
     /// Disconnect an agent by id (accepts the DTO `full_id` or the short form):
-    /// closes its tunnels, then drops its mux handle so the session ends.
+    /// closes its tunnels, then ends the session.
+    ///
+    /// Uses the *graceful* teardown: the controller sends the agent a
+    /// `Goodbye` on its control channel, which the agent treats as terminal and
+    /// does **not** reconnect from. The abrupt drop alone only closed the mux
+    /// handle, so the agent's reconnect loop would re-register on the same
+    /// socket seconds later and the UI showed it bouncing back Online — the
+    /// "Terminate agent does nothing" bug. The Goodbye is bounded by a short
+    /// timeout, so a wedged agent still can't hang the call.
     pub fn disconnect_agent(&self, agent_id: &str) -> Result<(), String> {
         let guard = self.inner.lock().unwrap();
         let live = guard.as_ref().ok_or("no controller connected")?;
         let aid = resolve_agent(&live.controller.snapshot(), agent_id).ok_or("agent not found")?;
-        live.controller.disconnect_agent(aid).map_err(|e| e.to_string())
+        live.rt
+            .block_on(live.controller.disconnect_agent_graceful(aid, "terminated by operator"))
+            .map_err(|e| e.to_string())
+    }
+
+    /// Kernel routes installed for the open routed TUN tunnels, mapped to the
+    /// RouteDto the Routes screen consumes. Empty when no routed TUN tunnel is
+    /// open — genuine controller state, never fabricated.
+    pub fn routes(&self) -> Option<Vec<RouteDto>> {
+        self.with(|l| {
+            let snap = l.controller.snapshot();
+            let name_of = |aid: &AgentId| {
+                snap.agents
+                    .iter()
+                    .find(|a| &a.agent_id == aid)
+                    .map(|a| a.label.clone().unwrap_or_else(|| a.metadata.hostname.clone()))
+                    .unwrap_or_else(|| aid.short())
+            };
+            let raw = l.controller.routes();
+            // A destination routed through more than one distinct agent is a
+            // conflict (traffic could take the wrong pivot).
+            let mut dtos: Vec<RouteDto> = raw
+                .iter()
+                .map(|r| RouteDto {
+                    id: format!("{}-{}/{}", r.tunnel_id.short(), r.network, r.prefix_len),
+                    network: format!("{}/{}", r.network, r.prefix_len),
+                    gateway: r.dev.clone(),
+                    agent_id: r.agent_id.short(),
+                    agent_name: name_of(&r.agent_id),
+                    dev: r.dev.clone(),
+                    kind: "tun".into(),
+                    install: if r.installed { "installed".into() } else { "failed".into() },
+                    // Reachability is never inferred — a route being installed
+                    // does not prove the destination is reachable.
+                    reach: "configured".into(),
+                    conflict: false,
+                })
+                .collect();
+            for i in 0..dtos.len() {
+                let clash = dtos
+                    .iter()
+                    .any(|o| o.network == dtos[i].network && o.agent_id != dtos[i].agent_id);
+                dtos[i].conflict = clash;
+            }
+            dtos
+        })
     }
 
     // ---- reverse listeners & agent chaining -------------------------------

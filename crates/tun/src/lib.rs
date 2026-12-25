@@ -45,19 +45,42 @@ impl Default for TunConfig {
 
 /// Whether the current process can likely create a TUN device.
 ///
-/// On Linux this requires `CAP_NET_ADMIN` (commonly root) and a present
-/// `/dev/net/tun`. Best-effort diagnostic; actual creation still validates.
+/// On Linux this requires `CAP_NET_ADMIN` and a present `/dev/net/tun`. The
+/// capability is held by root, but a non-root process granted it explicitly
+/// (e.g. `setcap cap_net_admin+ep` on the binary) has it too — so we must not
+/// gate on `euid == 0`, or the documented `setcap` workflow never works. We
+/// check the process's *effective* capability set directly. Best-effort
+/// diagnostic; actual creation still validates.
 pub fn can_create_tun() -> bool {
     #[cfg(target_os = "linux")]
     {
-        // SAFETY: geteuid is always safe to call.
-        let is_root = unsafe { libc::geteuid() == 0 };
-        is_root && std::path::Path::new("/dev/net/tun").exists()
+        has_net_admin() && std::path::Path::new("/dev/net/tun").exists()
     }
     #[cfg(not(target_os = "linux"))]
     {
         false
     }
+}
+
+/// Linux: does this process hold `CAP_NET_ADMIN` in its effective capability
+/// set? Reads `CapEff` from `/proc/self/status` (a hex bitmask) and tests the
+/// `CAP_NET_ADMIN` bit (12). Root has it; so does a process granted the file
+/// capability via `setcap cap_net_admin+ep`. Falls back to the `euid == 0`
+/// check if the status file can't be read (unusual).
+#[cfg(target_os = "linux")]
+fn has_net_admin() -> bool {
+    const CAP_NET_ADMIN: u64 = 12;
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+        for line in status.lines() {
+            if let Some(hex) = line.strip_prefix("CapEff:") {
+                if let Ok(mask) = u64::from_str_radix(hex.trim(), 16) {
+                    return mask & (1 << CAP_NET_ADMIN) != 0;
+                }
+            }
+        }
+    }
+    // SAFETY: geteuid is always safe to call.
+    unsafe { libc::geteuid() == 0 }
 }
 
 /// A human-readable explanation of why TUN creation may be unavailable, for
@@ -72,5 +95,26 @@ pub fn privilege_hint() -> &'static str {
     #[cfg(not(target_os = "linux"))]
     {
         "TUN support is implemented for Linux only in this build."
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// `can_create_tun()` must agree with the effective-capability check, not
+    /// with `euid == 0`: a non-root process with `cap_net_admin+ep` reports
+    /// true, and root without `/dev/net/tun` reports false.
+    #[test]
+    fn capability_check_matches_proc_status() {
+        let has_dev = std::path::Path::new("/dev/net/tun").exists();
+        assert_eq!(can_create_tun(), has_net_admin() && has_dev);
+    }
+
+    /// Parsing `CapEff` must not panic and must return a definite bool for the
+    /// current process (whatever privileges the test runner holds).
+    #[test]
+    fn net_admin_probe_is_total() {
+        let _ = has_net_admin();
     }
 }

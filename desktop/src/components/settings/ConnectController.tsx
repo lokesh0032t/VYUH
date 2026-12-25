@@ -13,11 +13,14 @@ import type { LiveStatus } from "@/types";
 
 const LS_KEY = "vyuh-controller-form";
 
+// Fallback only — the real defaults come from the backend (get_connect_defaults),
+// which reports the address and dev-PKI paths of the controller this app
+// auto-starts, so following them actually connects.
 const defaults = {
-  listen: "0.0.0.0:8443",
-  ca_cert: "/etc/vyuh/pki/ca.pem",
-  cert: "/etc/vyuh/pki/controller.pem",
-  key: "/etc/vyuh/pki/controller.key",
+  listen: "127.0.0.1:11601",
+  ca_cert: "~/.vyuh/ca.pem",
+  cert: "~/.vyuh/controller.pem",
+  key: "~/.vyuh/controller.key",
 };
 
 export function ConnectController() {
@@ -48,6 +51,20 @@ export function ConnectController() {
     refreshStatus();
     const t = setInterval(refreshStatus, 3000);
     return () => clearInterval(t);
+  }, []);
+
+  // Seed the form from the backend's real connection defaults (the auto-started
+  // controller's address + dev-PKI paths) when the operator hasn't saved their
+  // own values here yet. This keeps the form matched to a certificate that is
+  // actually valid for the listen address.
+  useEffect(() => {
+    if (localStorage.getItem(LS_KEY)) return;
+    api.getConnectDefaults()
+      .then((d) => {
+        if (!d.ca_cert && !d.cert) return; // non-live build: keep seed
+        setForm({ listen: d.listen, ca_cert: d.ca_cert, cert: d.cert, key: d.key });
+      })
+      .catch(() => {});
   }, []);
 
   const set = (k: keyof typeof defaults, v: string) => {

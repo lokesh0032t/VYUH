@@ -124,6 +124,14 @@ impl Backend {
         None
     }
     #[cfg(feature = "live")]
+    fn live_routes(&self) -> Option<Vec<RouteDto>> {
+        self.live.routes()
+    }
+    #[cfg(not(feature = "live"))]
+    fn live_routes(&self) -> Option<Vec<RouteDto>> {
+        None
+    }
+    #[cfg(feature = "live")]
     fn live_connected(&self) -> bool {
         self.live.is_connected()
     }
@@ -189,10 +197,10 @@ pub fn list_tunnels(state: State<Backend>) -> Vec<TunnelDto> {
 }
 
 #[tauri::command]
-pub fn list_routes(_state: State<Backend>) -> Vec<RouteDto> {
-    // Routes are not yet surfaced from the live controller; show none rather
-    // than fabricate. (The controller installs/removes them with TUN tunnels.)
-    Vec::new()
+pub fn list_routes(state: State<Backend>) -> Vec<RouteDto> {
+    // Real kernel routes the controller installed for open routed TUN tunnels
+    // (empty when none is open). Never fabricated.
+    state.live_routes().unwrap_or_default()
 }
 
 #[tauri::command]
@@ -546,6 +554,34 @@ pub fn stop_http_proxy(state: State<Backend>) -> Result<ProxyStatus, String> {
     }
 }
 
+/// Current SOCKS5 proxy status (running + live stats, or stopped). The GUI
+/// polls this so a proxy that is still running is shown as Running after the
+/// operator navigates away from the page and back.
+#[tauri::command]
+pub fn get_socks5_status(state: State<Backend>) -> ProxyStatus {
+    #[cfg(feature = "live")]
+    {
+        if let Ok(p) = state.proxy_manager() {
+            return p.socks5_status();
+        }
+    }
+    let _ = &state;
+    ProxyStatus { running: false, listen: String::new(), connections: 0, bytes_in: 0, bytes_out: 0 }
+}
+
+/// Current HTTP CONNECT proxy status (running + live stats, or stopped).
+#[tauri::command]
+pub fn get_http_proxy_status(state: State<Backend>) -> ProxyStatus {
+    #[cfg(feature = "live")]
+    {
+        if let Ok(p) = state.proxy_manager() {
+            return p.http_status();
+        }
+    }
+    let _ = &state;
+    ProxyStatus { running: false, listen: String::new(), connections: 0, bytes_in: 0, bytes_out: 0 }
+}
+
 /// Open a reverse (agent-bound) listener on the selected agent.
 #[tauri::command]
 pub fn create_reverse_listener(
@@ -582,6 +618,103 @@ pub fn close_reverse_listener(state: State<Backend>, id: String) -> Result<(), S
     {
         let _ = (state, id);
         Err("Reverse listeners require the live build (`--features live`).".into())
+    }
+}
+
+/// Directory for operator-facing output files (log exports). `~/.vyuh` on
+/// unix, `%USERPROFILE%\.vyuh` on Windows, falling back to the temp dir.
+fn data_dir() -> std::path::PathBuf {
+    let home = std::env::var("HOME")
+        .ok()
+        .or_else(|| std::env::var("USERPROFILE").ok())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    home.join(".vyuh")
+}
+
+fn csv_cell(s: &str) -> String {
+    if s.contains([',', '"', '\n']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
+/// Export the given log rows to a file and return its absolute path. `rows` is
+/// the frontend's current (filtered) view, so the export matches what the
+/// operator sees. `format` is "json" (default) or "csv". Available in every
+/// build — it writes only what the UI passes in, fabricating nothing.
+#[tauri::command]
+pub fn export_logs(rows: Vec<serde_json::Value>, format: Option<String>) -> Result<String, String> {
+    let fmt = format.unwrap_or_else(|| "json".to_string());
+    let dir = data_dir().join("exports");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+    let ts = SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+
+    let (file_name, body) = if fmt.eq_ignore_ascii_case("csv") {
+        let mut out = String::from("timestamp_ms,severity,component,message,agent_id,tunnel_id\n");
+        for r in &rows {
+            let get = |k: &str| r.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let at = r.get("at_ms").and_then(|v| v.as_u64()).map(|n| n.to_string()).unwrap_or_default();
+            out.push_str(&format!(
+                "{},{},{},{},{},{}\n",
+                csv_cell(&at),
+                csv_cell(&get("severity")),
+                csv_cell(&get("component")),
+                csv_cell(&get("message")),
+                csv_cell(&get("agent_id")),
+                csv_cell(&get("tunnel_id")),
+            ));
+        }
+        (format!("vyuh-logs-{ts}.csv"), out)
+    } else {
+        let json = serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())?;
+        (format!("vyuh-logs-{ts}.json"), json)
+    };
+
+    let path = dir.join(file_name);
+    std::fs::write(&path, body).map_err(|e| format!("writing {}: {e}", path.display()))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Connection defaults for the "Connect controller" card: the address and PKI
+/// paths that match the embedded controller this app auto-starts, so following
+/// the defaults actually works (the dev PKI's certificate is valid for
+/// `localhost`/`127.0.0.1`, not `0.0.0.0`). In a non-live build it returns the
+/// same conventional values without touching disk.
+#[derive(serde::Serialize, Clone)]
+pub struct ConnectDefaults {
+    pub listen: String,
+    pub ca_cert: String,
+    pub cert: String,
+    pub key: String,
+}
+
+#[tauri::command]
+pub fn get_connect_defaults() -> ConnectDefaults {
+    let listen = std::env::var("VYUH_CONTROLLER_LISTEN")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "127.0.0.1:11601".to_string());
+    #[cfg(feature = "live")]
+    {
+        let dir = crate::tooling::default_pki_dir();
+        return ConnectDefaults {
+            listen,
+            ca_cert: dir.join("ca.pem").to_string_lossy().into_owned(),
+            cert: dir.join("controller.pem").to_string_lossy().into_owned(),
+            key: dir.join("controller.key").to_string_lossy().into_owned(),
+        };
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let base = data_dir();
+        ConnectDefaults {
+            listen,
+            ca_cert: base.join("ca.pem").to_string_lossy().into_owned(),
+            cert: base.join("controller.pem").to_string_lossy().into_owned(),
+            key: base.join("controller.key").to_string_lossy().into_owned(),
+        }
     }
 }
 

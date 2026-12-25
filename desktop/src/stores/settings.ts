@@ -50,8 +50,12 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   notifications: { agentDisconnects: true, tunnelErrors: true, routeConflicts: true, infoEvents: false },
   logging: { level: "info", redact: true },
-  controller: { listen: "0.0.0.0:8443", maxAgents: 64, heartbeatTimeout: 30 },
-  pki: { caCert: "/etc/vyuh/pki/ca.pem", controllerCert: "/etc/vyuh/pki/controller.pem", enforceBinding: true },
+  // Match the controller this app auto-starts: it binds 127.0.0.1:11601 and its
+  // dev certificate is valid for localhost/127.0.0.1 (not 0.0.0.0), so these
+  // defaults connect out of the box. The Connect card refines them from the
+  // backend's real PKI paths.
+  controller: { listen: "127.0.0.1:11601", maxAgents: 64, heartbeatTimeout: 30 },
+  pki: { caCert: "~/.vyuh/ca.pem", controllerCert: "~/.vyuh/controller.pem", enforceBinding: true },
   network: { tunName: "vyuh-tun", mtu: 1500, tunPool: "10.20.0.0/16" },
   tunnelDefaults: { socksBind: "127.0.0.1:1080", cidr: "10.10.10.0/24", defaultKind: "socks5" },
   routing: { autoRoute: true, autoReconnect: true, warnOverlap: true },

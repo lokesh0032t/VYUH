@@ -26,6 +26,7 @@ import type {
   ProxyStatus,
   ReverseListener,
   AgentChainLink,
+  ConnectDefaults,
 } from "@/types";
 
 export function isTauri(): boolean {
@@ -60,6 +61,14 @@ const emptySeries: MonitorSeries = {
   net_tx: [],
   throughput_rx: [],
   throughput_tx: [],
+};
+
+const stoppedProxy: ProxyStatus = {
+  running: false,
+  listen: "",
+  connections: 0,
+  bytes_in: 0,
+  bytes_out: 0,
 };
 
 const unavailableStats: SystemStats = {
@@ -160,6 +169,9 @@ export const api = {
     if (isTauri()) return invoke<ProxyStatus>("stop_socks5");
     throw new Error(NATIVE_ONLY);
   },
+  async getSocks5Status(): Promise<ProxyStatus> {
+    return read<ProxyStatus>("get_socks5_status", stoppedProxy);
+  },
 
   async startHttpProxy(params: ProxyParams): Promise<ProxyStatus> {
     if (isTauri()) return invoke<ProxyStatus>("start_http_proxy", { params });
@@ -168,6 +180,25 @@ export const api = {
   async stopHttpProxy(): Promise<ProxyStatus> {
     if (isTauri()) return invoke<ProxyStatus>("stop_http_proxy");
     throw new Error(NATIVE_ONLY);
+  },
+  async getHttpProxyStatus(): Promise<ProxyStatus> {
+    return read<ProxyStatus>("get_http_proxy_status", stoppedProxy);
+  },
+
+  /// Export log rows to a file on disk; returns the absolute path written.
+  async exportLogs(rows: EventItem[], format: "json" | "csv" = "json"): Promise<string> {
+    if (isTauri()) return invoke<string>("export_logs", { rows, format });
+    throw new Error("Log export is only available in the native VYUH desktop app.");
+  },
+
+  /// Connection defaults matching the embedded controller this app auto-starts.
+  async getConnectDefaults(): Promise<ConnectDefaults> {
+    return read<ConnectDefaults>("get_connect_defaults", {
+      listen: "127.0.0.1:11601",
+      ca_cert: "",
+      cert: "",
+      key: "",
+    });
   },
 
   async createReverseListener(p: { nodeId: string; nodeName: string; remoteBind: string; forwardTo: string }): Promise<ReverseListener> {

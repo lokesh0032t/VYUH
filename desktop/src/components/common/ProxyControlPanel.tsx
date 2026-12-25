@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Link2, Play, Plug, Square, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useToast } from "@/stores/toast";
@@ -19,6 +19,7 @@ export function ProxyControlPanel({
   defaultPort,
   start,
   stop,
+  fetchStatus,
 }: {
   title: string;
   subtitle: string;
@@ -26,6 +27,9 @@ export function ProxyControlPanel({
   defaultPort: number;
   start: (params: ProxyParams) => Promise<ProxyStatus>;
   stop: () => Promise<ProxyStatus>;
+  /** Reads the proxy's current status from the backend. Polled so the panel
+   *  reflects a proxy that is still running after navigating away and back. */
+  fetchStatus: () => Promise<ProxyStatus>;
 }) {
   const Icon = icon;
   const push = useToast((s) => s.push);
@@ -37,6 +41,28 @@ export function ProxyControlPanel({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<ProxyStatus | null>(null);
   const running = status?.running ?? false;
+
+  // Pull the real backend status on mount and keep it fresh. Without this the
+  // panel's state was component-local, so leaving the page and returning reset
+  // it to "Stopped" even while the proxy was still bound and serving.
+  useEffect(() => {
+    let active = true;
+    const sync = () => fetchStatus().then((s) => { if (active) setStatus(s); }).catch(() => {});
+    sync();
+    const t = setInterval(sync, 2000);
+    return () => { active = false; clearInterval(t); };
+  }, [fetchStatus]);
+
+  // When the form fields are driven by a running proxy, reflect its bound
+  // address so the inputs match reality after a remount.
+  useEffect(() => {
+    if (status?.running && status.listen) {
+      const [addr, p] = status.listen.split(/:(?=[^:]*$)/);
+      if (addr) setListen(addr);
+      const pn = Number(p);
+      if (Number.isFinite(pn)) setPort(pn);
+    }
+  }, [status?.running, status?.listen]);
 
   const num = (v: string, fallback: number) => {
     const n = Number(v);

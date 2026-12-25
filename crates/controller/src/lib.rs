@@ -122,6 +122,25 @@ impl std::fmt::Debug for ActiveTunnel {
     }
 }
 
+/// A kernel route the controller installed for a routed TUN tunnel, surfaced
+/// for operator status (Routes screen / CLI). Routes are created when a TUN
+/// tunnel opens and removed when it closes (the owning interface is dropped).
+#[derive(Clone, Debug)]
+pub struct RouteView {
+    /// Destination network address, e.g. `10.10.10.0`.
+    pub network: std::net::Ipv4Addr,
+    /// Prefix length, e.g. `24`.
+    pub prefix_len: u8,
+    /// Local interface the route points at (the TUN device name).
+    pub dev: String,
+    /// Agent the destination is reached through.
+    pub agent_id: AgentId,
+    /// The TUN tunnel that owns this route (removed when it closes).
+    pub tunnel_id: TunnelId,
+    /// Whether the route was successfully installed in the OS table.
+    pub installed: bool,
+}
+
 /// The running controller. Cheaply cloneable (shares all state).
 #[derive(Clone)]
 pub struct Controller {
@@ -142,6 +161,10 @@ struct Inner {
     /// Teardown state per tunnel: tasks to abort and resources to drop (e.g. a
     /// TUN device + its routes) so a tunnel can be closed cleanly.
     teardowns: Mutex<HashMap<TunnelId, TunnelTeardown>>,
+    /// Kernel routes installed for routed TUN tunnels, surfaced for operator
+    /// status. Entries are added when a TUN tunnel opens and removed when it
+    /// closes (the kernel drops the routes with the interface).
+    routes: Mutex<Vec<RouteView>>,
 }
 
 /// What `close_tunnel` needs to tear a tunnel down. Dropping the resources
@@ -180,6 +203,7 @@ impl Controller {
                 handles: Mutex::new(HashMap::new()),
                 tunnels: Mutex::new(Vec::new()),
                 teardowns: Mutex::new(HashMap::new()),
+                routes: Mutex::new(Vec::new()),
             }),
         })
     }
@@ -225,6 +249,9 @@ impl Controller {
             // Dropping td here drops `_resources` (TUN device + route manager),
             // which removes the kernel routes.
         }
+        // Drop any routes this tunnel owned from the surfaced set (the kernel
+        // removes them with the interface above).
+        self.inner.routes.lock().unwrap().retain(|r| r.tunnel_id != id);
         self.inner.registry.decr_tunnels(tunnel.agent_id);
         info!(%id, kind = tunnel.kind, agent = %tunnel.agent_id.short(), "closed tunnel");
         Ok(())
@@ -318,6 +345,13 @@ impl Controller {
     /// The operator-opened tunnels currently tracked.
     pub fn tunnels(&self) -> Vec<ActiveTunnel> {
         self.inner.tunnels.lock().unwrap().clone()
+    }
+
+    /// Kernel routes installed for the currently-open routed TUN tunnels. Each
+    /// entry is removed when its owning tunnel closes. Empty when no routed TUN
+    /// tunnel is open — the controller never fabricates route entries.
+    pub fn routes(&self) -> Vec<RouteView> {
+        self.inner.routes.lock().unwrap().clone()
     }
 
     /// Insert synthetic agents and tunnels for UI previews/demos. These are NOT
@@ -725,6 +759,20 @@ impl Controller {
 
         self.inner.registry.incr_tunnels(agent_id);
         self.register_teardown(tunnel_id, vec![feed_task, drain_task, pump_task], vec![]);
+        // Record the installed routes for operator status (removed on close).
+        {
+            let mut tracked = self.inner.routes.lock().unwrap();
+            for (net, len) in routes {
+                tracked.push(RouteView {
+                    network: *net,
+                    prefix_len: *len,
+                    dev: dev_name.clone(),
+                    agent_id,
+                    tunnel_id,
+                    installed: true,
+                });
+            }
+        }
         let routes_desc: Vec<String> = routes.iter().map(|(n, l)| format!("{n}/{l}")).collect();
         let local = if routes_desc.is_empty() {
             dev_name.clone()

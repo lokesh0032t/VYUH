@@ -260,3 +260,11 @@ export interface ConnectParams {
   max_agents?: number;
   heartbeat_secs?: number;
 }
+
+/** Defaults for the Connect card that match the app's embedded controller. */
+export interface ConnectDefaults {
+  listen: string;
+  ca_cert: string;
+  cert: string;
+  key: string;
+}
