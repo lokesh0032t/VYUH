@@ -5,7 +5,7 @@
 
 [package]
 name = "vyuh-desktop"
-version = "0.1.0"
+version = "0.2.0"
 description = "VYUH — desktop control plane GUI"
 authors = ["Vyuh contributors"]
 edition = "2021"
