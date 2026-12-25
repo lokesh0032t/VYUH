@@ -67,7 +67,7 @@ export const useUiStore = create<UiState>((set, get) => {
   const density = initialDensity();
   applyDensity(density);
   const hash = typeof location !== "undefined" ? location.hash.replace("#", "") : "";
-  const valid = ["overview","agents","tunnels","routes","topology","monitor","logs","diagnostics","configuration","settings","help"];
+  const valid = ["overview","agents","tunnels","routes","topology","generate_pki","generate_agent","socks5","http_proxy","reverse_listener","agent_chain","monitor","logs","diagnostics","configuration","settings","help"];
   const initialScreen = (valid.includes(hash) ? hash : "overview") as ScreenId;
   return {
     screen: initialScreen,

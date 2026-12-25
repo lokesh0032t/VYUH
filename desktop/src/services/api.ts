@@ -17,6 +17,14 @@ import type {
   DataSource,
   LiveStatus,
   ConnectParams,
+  GeneratePkiParams,
+  GeneratePkiResult,
+  GenerateAgentParams,
+  GenerateAgentResult,
+  ProxyParams,
+  ProxyStatus,
+  ReverseListener,
+  AgentChainLink,
 } from "@/types";
 import * as mock from "./mock";
 
@@ -132,5 +140,68 @@ export const api = {
   async disconnectAgent(agentId: string): Promise<void> {
     if (isTauri()) return invoke<void>("disconnect_agent", { agentId });
     throw new Error("Agent termination requires the native app connected to a live controller.");
+  },
+
+  // ---- Tooling commands (frontend placeholders) ----
+  // These invoke Rust commands that are not implemented yet. Under plain Vite
+  // (browser preview / screenshots) they return clearly-labeled demonstration
+  // results so the forms are navigable; the native `live` build will replace
+  // each with a real backend call.
+
+  async generatePki(params: GeneratePkiParams): Promise<GeneratePkiResult> {
+    if (isTauri()) return invoke<GeneratePkiResult>("generate_pki", { params });
+    const dir = params.outputDir.replace(/\/+$/, "") || "./pki";
+    const clients = Array.from({ length: Math.max(0, params.clientCount) }, (_, i) => `${dir}/client-${i + 1}.pem`);
+    return { files: [`${dir}/ca.pem`, `${dir}/ca.key`, `${dir}/controller.pem`, `${dir}/controller.key`, ...clients] };
+  },
+
+  async generateAgentConfig(params: GenerateAgentParams): Promise<GenerateAgentResult> {
+    if (isTauri()) return invoke<GenerateAgentResult>("generate_agent_config", { params });
+    return { path: params.outputPath || "./agent-config.toml", bytes: 1842 };
+  },
+
+  async startSocks5(params: ProxyParams): Promise<ProxyStatus> {
+    if (isTauri()) return invoke<ProxyStatus>("start_socks5", { params });
+    return { running: true, listen: `${params.listen}:${params.port}`, connections: 0, bytes_in: 0, bytes_out: 0 };
+  },
+  async stopSocks5(): Promise<ProxyStatus> {
+    if (isTauri()) return invoke<ProxyStatus>("stop_socks5");
+    return { running: false, listen: "", connections: 0, bytes_in: 0, bytes_out: 0 };
+  },
+
+  async startHttpProxy(params: ProxyParams): Promise<ProxyStatus> {
+    if (isTauri()) return invoke<ProxyStatus>("start_http_proxy", { params });
+    return { running: true, listen: `${params.listen}:${params.port}`, connections: 0, bytes_in: 0, bytes_out: 0 };
+  },
+  async stopHttpProxy(): Promise<ProxyStatus> {
+    if (isTauri()) return invoke<ProxyStatus>("stop_http_proxy");
+    return { running: false, listen: "", connections: 0, bytes_in: 0, bytes_out: 0 };
+  },
+
+  async createReverseListener(p: { nodeId: string; nodeName: string; remoteBind: string; forwardTo: string }): Promise<ReverseListener> {
+    if (isTauri()) return invoke<ReverseListener>("create_reverse_listener", { nodeId: p.nodeId, remoteBind: p.remoteBind, forwardTo: p.forwardTo });
+    return {
+      id: Math.random().toString(36).slice(2, 8),
+      node_id: p.nodeId,
+      node_name: p.nodeName,
+      remote_bind: p.remoteBind,
+      forward_to: p.forwardTo,
+      connections: 0,
+    };
+  },
+  async closeReverseListener(id: string): Promise<void> {
+    if (isTauri()) return invoke<void>("close_reverse_listener", { id });
+  },
+
+  async createAgentChain(p: { upstreamId: string; upstreamName: string; downstreamId: string; downstreamName: string }): Promise<AgentChainLink> {
+    if (isTauri()) return invoke<AgentChainLink>("create_agent_chain", { upstreamId: p.upstreamId, downstreamId: p.downstreamId });
+    return {
+      id: Math.random().toString(36).slice(2, 8),
+      upstream_id: p.upstreamId,
+      upstream_name: p.upstreamName,
+      downstream_id: p.downstreamId,
+      downstream_name: p.downstreamName,
+      hops: 2,
+    };
   },
 };

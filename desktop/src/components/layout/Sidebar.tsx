@@ -1,14 +1,19 @@
 import {
   Activity,
+  ArrowLeftRight,
   Cable,
   FileText,
+  Globe,
   HelpCircle,
   LayoutDashboard,
+  Link,
   Network,
   Route as RouteIcon,
   Settings,
+  Shield,
   SlidersHorizontal,
   Stethoscope,
+  UserPlus,
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -22,7 +27,7 @@ interface NavItem {
   id: ScreenId;
   label: string;
   icon: LucideIcon;
-  group: "operations" | "observability" | "system";
+  group: "operations" | "tooling" | "observability" | "system";
 }
 
 const NAV: NavItem[] = [
@@ -31,6 +36,12 @@ const NAV: NavItem[] = [
   { id: "tunnels", label: "Tunnels", icon: Cable, group: "operations" },
   { id: "routes", label: "Routes", icon: RouteIcon, group: "operations" },
   { id: "topology", label: "Topology", icon: Network, group: "operations" },
+  { id: "generate_pki", label: "Generate PKI", icon: Shield, group: "tooling" },
+  { id: "generate_agent", label: "Generate Agent", icon: UserPlus, group: "tooling" },
+  { id: "socks5", label: "SOCKS5 Proxy", icon: Globe, group: "tooling" },
+  { id: "http_proxy", label: "HTTP Proxy", icon: Network, group: "tooling" },
+  { id: "reverse_listener", label: "Reverse Listener", icon: ArrowLeftRight, group: "tooling" },
+  { id: "agent_chain", label: "Agent Chain", icon: Link, group: "tooling" },
   { id: "monitor", label: "Monitor", icon: Activity, group: "observability" },
   { id: "logs", label: "Logs", icon: FileText, group: "observability" },
   { id: "diagnostics", label: "Diagnostics", icon: Stethoscope, group: "observability" },
@@ -41,6 +52,7 @@ const NAV: NavItem[] = [
 
 const GROUP_LABEL: Record<NavItem["group"], string> = {
   operations: "Operations",
+  tooling: "Tooling",
   observability: "Observability",
   system: "System",
 };
