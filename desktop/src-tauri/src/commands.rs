@@ -1,11 +1,9 @@
 //! Tauri command surface + backend state.
 //!
-//! Commands map 1:1 to what a live `vyuh_controller::Controller` can provide.
-//! The active [`DataSource`] decides whether demo data or live controller data
-//! is returned; the frontend always receives the source alongside the data and
-//! labels it, so demonstration data is never presented as live.
+//! Commands map 1:1 to what a live `vyuh_controller::Controller` provides. There
+//! is no demonstration data: when no controller is connected, reads return empty
+//! / "not connected" state rather than fabricating anything.
 
-use crate::demo;
 use crate::dto::*;
 use crate::sysmon::SysMon;
 use std::sync::Mutex;
@@ -45,32 +43,58 @@ impl History {
 
 pub struct Backend {
     started: SystemTime,
-    source: Mutex<DataSource>,
     sysmon: SysMon,
     hist: Mutex<History>,
     #[cfg(feature = "live")]
     live: crate::live::LiveState,
+    /// Standalone SOCKS5 / HTTP proxies started from the GUI (live builds only).
+    #[cfg(feature = "live")]
+    proxy: Option<crate::tooling::ProxyManager>,
 }
 
 impl Backend {
     pub fn new() -> Self {
-        let source = Mutex::new(DataSource::Demo);
         #[cfg(feature = "live")]
         let live = {
             let ls = crate::live::LiveState::new();
-            if ls.try_env_connect() {
-                *source.lock().unwrap() = DataSource::Live;
-            }
+            // Prefer an explicit environment-provided controller; otherwise
+            // auto-start an embedded one with a dev PKI in ~/.vyuh so the GUI
+            // works without running `vyuh controller` separately. Opt out with
+            // VYUH_NO_AUTOSTART=1.
+            let _connected = ls.try_env_connect()
+                || (std::env::var("VYUH_NO_AUTOSTART").map(|v| v.is_empty() || v == "0").unwrap_or(true)
+                    && ls.auto_start());
             ls
         };
+        #[cfg(feature = "live")]
+        let proxy = crate::tooling::ProxyManager::new()
+            .map_err(|e| tracing::warn!(error = %e, "proxy runtime unavailable"))
+            .ok();
         Backend {
             started: SystemTime::now(),
-            source,
             sysmon: SysMon::new(),
             hist: Mutex::new(History::new()),
             #[cfg(feature = "live")]
             live,
+            #[cfg(feature = "live")]
+            proxy,
         }
+    }
+
+    /// Stop any running proxies and disconnect the controller. Called on app
+    /// exit so the auto-started controller and proxies shut down cleanly.
+    #[cfg(feature = "live")]
+    pub fn shutdown(&self) {
+        if let Some(p) = &self.proxy {
+            p.stop_socks5();
+            p.stop_http();
+        }
+        self.live.disconnect();
+    }
+
+    #[cfg(feature = "live")]
+    fn proxy_manager(&self) -> Result<&crate::tooling::ProxyManager, String> {
+        self.proxy.as_ref().ok_or_else(|| "proxy runtime is unavailable".to_string())
     }
 
     // Live provider accessors. Without the `live` feature these return None so
@@ -115,13 +139,17 @@ impl Backend {
     fn live_topology(&self) -> Option<(Vec<TopoNode>, Vec<TopoEdge>)> {
         None
     }
+    #[cfg(feature = "live")]
+    fn live_events(&self) -> Vec<EventDto> {
+        self.live.logs()
+    }
+    #[cfg(not(feature = "live"))]
+    fn live_events(&self) -> Vec<EventDto> {
+        Vec::new()
+    }
 
     fn uptime_secs(&self) -> u64 {
         SystemTime::now().duration_since(self.started).map(|d| d.as_secs()).unwrap_or(0)
-    }
-
-    fn source(&self) -> DataSource {
-        *self.source.lock().unwrap()
     }
 }
 
@@ -132,44 +160,22 @@ fn now_ms() -> u64 {
 // ---- commands -------------------------------------------------------------
 
 #[tauri::command]
-pub fn get_data_source(state: State<Backend>) -> DataSource {
-    state.source()
-}
-
-#[tauri::command]
-pub fn set_data_source(state: State<Backend>, source: String) -> DataSource {
-    let next = match source.as_str() {
-        "live" => DataSource::Live,
-        _ => DataSource::Demo,
-    };
-    *state.source.lock().unwrap() = next;
-    next
-}
-
-#[tauri::command]
 pub fn get_cluster_status(state: State<Backend>) -> ClusterStatus {
-    match state.source() {
-        DataSource::Demo => demo::cluster(state.uptime_secs()),
-        DataSource::Live => state.live_cluster().unwrap_or(ClusterStatus {
-            source: DataSource::Live,
-            controller_online: false,
-            controller_addr: "\u{2014}".into(),
-            controller_version: env!("CARGO_PKG_VERSION").into(),
-            agents_total: 0,
-            agents_online: 0,
-            tunnels_active: 0,
-            routes_installed: 0,
-            uptime_secs: state.uptime_secs(),
-        }),
-    }
+    state.live_cluster().unwrap_or(ClusterStatus {
+        controller_online: false,
+        controller_addr: "\u{2014}".into(),
+        controller_version: env!("CARGO_PKG_VERSION").into(),
+        agents_total: 0,
+        agents_online: 0,
+        tunnels_active: 0,
+        routes_installed: 0,
+        uptime_secs: state.uptime_secs(),
+    })
 }
 
 #[tauri::command]
 pub fn list_agents(state: State<Backend>) -> Vec<AgentDto> {
-    match state.source() {
-        DataSource::Demo => demo::agents(),
-        DataSource::Live => state.live_agents().unwrap_or_default(),
-    }
+    state.live_agents().unwrap_or_default()
 }
 
 #[tauri::command]
@@ -179,134 +185,96 @@ pub fn get_agent(state: State<Backend>, id: String) -> Option<AgentDto> {
 
 #[tauri::command]
 pub fn list_tunnels(state: State<Backend>) -> Vec<TunnelDto> {
-    match state.source() {
-        DataSource::Demo => demo::tunnels(),
-        DataSource::Live => state.live_tunnels().unwrap_or_default(),
-    }
+    state.live_tunnels().unwrap_or_default()
 }
 
 #[tauri::command]
-pub fn list_routes(state: State<Backend>) -> Vec<RouteDto> {
-    match state.source() {
-        DataSource::Demo => demo::routes(),
-        DataSource::Live => Vec::new(),
-    }
+pub fn list_routes(_state: State<Backend>) -> Vec<RouteDto> {
+    // Routes are not yet surfaced from the live controller; show none rather
+    // than fabricate. (The controller installs/removes them with TUN tunnels.)
+    Vec::new()
 }
 
 #[tauri::command]
 pub fn list_events(state: State<Backend>) -> Vec<EventDto> {
-    match state.source() {
-        DataSource::Demo => demo::events(),
-        DataSource::Live => {
-            #[cfg(feature = "live")]
-            {
-                return state.live.logs();
-            }
-            #[cfg(not(feature = "live"))]
-            {
-                Vec::new()
-            }
-        }
-    }
+    state.live_events()
 }
 
 #[tauri::command]
 pub fn get_topology(state: State<Backend>) -> Topology {
-    let src = state.source();
-    match src {
-        DataSource::Demo => {
-            let (nodes, edges) = demo::topology();
-            Topology { source: src, nodes, edges }
-        }
-        DataSource::Live => {
-            let (nodes, edges) = state.live_topology().unwrap_or_else(|| {
-                (
-                    vec![
-                        TopoNode { id: "operator".into(), kind: "operator".into(), label: "Operator".into(), sub: None, status: "online".into(), os: None },
-                        TopoNode { id: "controller".into(), kind: "controller".into(), label: "VYUH Controller".into(), sub: Some("no controller".into()), status: "neutral".into(), os: None },
-                    ],
-                    vec![TopoEdge { id: "e".into(), source: "operator".into(), target: "controller".into(), kind: "tunnel".into(), label: None }],
-                )
-            });
-            Topology { source: src, nodes, edges }
-        }
-    }
+    let (nodes, edges) = state.live_topology().unwrap_or_else(|| {
+        (
+            vec![TopoNode {
+                id: "controller".into(),
+                kind: "controller".into(),
+                label: "VYUH Controller".into(),
+                sub: Some("not connected".into()),
+                status: "neutral".into(),
+                os: None,
+            }],
+            vec![],
+        )
+    });
+    Topology { nodes, edges }
 }
 
 #[tauri::command]
 pub fn get_diagnostics(state: State<Backend>) -> Vec<DiagnosticCheck> {
-    match state.source() {
-        DataSource::Demo => demo::diagnostics(),
-        DataSource::Live => {
-            if state.live_connected() {
-                let c = state.live_cluster();
-                let agents = state.live_agents().unwrap_or_default();
-                let tunnels = state.live_tunnels().unwrap_or_default();
-                let online = agents.iter().filter(|a| a.status == "online").count();
-                let stale = agents.iter().filter(|a| a.status == "stale").count();
-                let offline = agents.iter().filter(|a| a.status == "offline").count();
-                let tun_active = tunnels.iter().filter(|t| t.state == "active").count();
-                let tun_bad = tunnels.iter().filter(|t| t.state == "degraded" || t.state == "failed").count();
-
-                let mut checks = vec![
-                    DiagnosticCheck {
-                        id: "ctrl".into(),
-                        category: "Controller".into(),
-                        name: "mTLS listener".into(),
-                        status: "ok".into(),
-                        detail: format!("Listening on {}", c.as_ref().map(|c| c.controller_addr.clone()).unwrap_or_default()),
-                    },
-                    DiagnosticCheck {
-                        id: "src".into(),
-                        category: "Controller".into(),
-                        name: "Data source".into(),
-                        status: "ok".into(),
-                        detail: "Serving live controller data".into(),
-                    },
-                ];
-
-                // Agent connectivity.
-                checks.push(DiagnosticCheck {
-                    id: "agents".into(),
-                    category: "Agents".into(),
-                    name: "Agent connectivity".into(),
-                    status: if offline > 0 { "warn" } else if stale > 0 { "warn" } else if agents.is_empty() { "unknown" } else { "ok" }.into(),
-                    detail: if agents.is_empty() {
-                        "No agents have registered yet".into()
-                    } else {
-                        format!("{online} online, {stale} stale, {offline} offline")
-                    },
-                });
-
-                // Tunnel health.
-                checks.push(DiagnosticCheck {
-                    id: "tunnels".into(),
-                    category: "Tunnels".into(),
-                    name: "Tunnel health".into(),
-                    status: if tun_bad > 0 { "warn" } else { "ok" }.into(),
-                    detail: if tunnels.is_empty() {
-                        "No active tunnels".into()
-                    } else {
-                        format!("{tun_active} active, {tun_bad} degraded/failed of {}", tunnels.len())
-                    },
-                });
-
-                checks
-            } else {
-                vec![DiagnosticCheck {
-                    id: "no-controller".into(),
-                    category: "Controller".into(),
-                    name: "Controller attachment".into(),
-                    status: "warn".into(),
-                    detail: "Live mode selected but no controller is connected. Use Settings → Connect controller.".into(),
-                }]
-            }
-        }
+    if !state.live_connected() {
+        return vec![DiagnosticCheck {
+            id: "no-controller".into(),
+            category: "Controller".into(),
+            name: "Controller attachment".into(),
+            status: "warn".into(),
+            detail: "No controller is connected. Use Settings → Connect controller.".into(),
+        }];
     }
+    let c = state.live_cluster();
+    let agents = state.live_agents().unwrap_or_default();
+    let tunnels = state.live_tunnels().unwrap_or_default();
+    let online = agents.iter().filter(|a| a.status == "online").count();
+    let stale = agents.iter().filter(|a| a.status == "stale").count();
+    let offline = agents.iter().filter(|a| a.status == "offline").count();
+    let tun_active = tunnels.iter().filter(|t| t.state == "active").count();
+    let tun_bad = tunnels.iter().filter(|t| t.state == "degraded" || t.state == "failed").count();
+
+    let mut checks = vec![DiagnosticCheck {
+        id: "ctrl".into(),
+        category: "Controller".into(),
+        name: "mTLS listener".into(),
+        status: "ok".into(),
+        detail: format!("Listening on {}", c.as_ref().map(|c| c.controller_addr.clone()).unwrap_or_default()),
+    }];
+
+    checks.push(DiagnosticCheck {
+        id: "agents".into(),
+        category: "Agents".into(),
+        name: "Agent connectivity".into(),
+        status: if offline > 0 || stale > 0 { "warn" } else if agents.is_empty() { "unknown" } else { "ok" }.into(),
+        detail: if agents.is_empty() {
+            "No agents have registered yet".into()
+        } else {
+            format!("{online} online, {stale} stale, {offline} offline")
+        },
+    });
+
+    checks.push(DiagnosticCheck {
+        id: "tunnels".into(),
+        category: "Tunnels".into(),
+        name: "Tunnel health".into(),
+        status: if tun_bad > 0 { "warn" } else { "ok" }.into(),
+        detail: if tunnels.is_empty() {
+            "No active tunnels".into()
+        } else {
+            format!("{tun_active} active, {tun_bad} degraded/failed of {}", tunnels.len())
+        },
+    });
+
+    checks
 }
 
 /// Samples REAL host metrics from `/proc` and appends to rolling history.
-/// This is genuine data about the operator host even in demo mode.
+/// Genuine data about the operator host, regardless of controller state.
 #[tauri::command]
 pub fn get_system_stats(state: State<Backend>) -> SystemStats {
     let stats = state.sysmon.sample();
@@ -318,26 +286,12 @@ pub fn get_system_stats(state: State<Backend>) -> SystemStats {
         History::push(&mut h.net_rx, t, stats.net_rx_bps);
         History::push(&mut h.net_tx, t, stats.net_tx_bps);
     }
-    // Aggregate tunnel throughput (demo-derived when not live).
-    let (rx, tx) = match state.source() {
-        DataSource::Demo => {
-            let tun = demo::tunnels();
-            let base_tx: f64 = tun.iter().map(|x| x.bytes_tx as f64).sum::<f64>() / 600.0;
-            let base_rx: f64 = tun.iter().map(|x| x.bytes_rx as f64).sum::<f64>() / 600.0;
-            let wobble = ((t / 500) % 20) as f64 / 20.0;
-            (base_rx * (0.85 + wobble * 0.3), base_tx * (0.85 + wobble * 0.3))
-        }
-        DataSource::Live => {
-            #[cfg(feature = "live")]
-            {
-                state.live.throughput()
-            }
-            #[cfg(not(feature = "live"))]
-            {
-                (0.0, 0.0)
-            }
-        }
-    };
+    // Aggregate tunnel throughput from the live controller's real byte
+    // counters (0 when no controller is connected).
+    #[cfg(feature = "live")]
+    let (rx, tx) = state.live.throughput();
+    #[cfg(not(feature = "live"))]
+    let (rx, tx) = (0.0, 0.0);
     History::push(&mut h.thr_rx, t, rx);
     History::push(&mut h.thr_tx, t, tx);
     stats
@@ -347,7 +301,6 @@ pub fn get_system_stats(state: State<Backend>) -> SystemStats {
 pub fn get_monitor_series(state: State<Backend>) -> MonitorSeries {
     let h = state.hist.lock().unwrap();
     MonitorSeries {
-        source: state.source(),
         cpu: h.cpu.clone(),
         mem: h.mem.clone(),
         net_rx: h.net_rx.clone(),
@@ -390,7 +343,6 @@ pub fn connect_controller(state: State<Backend>, params: serde_json::Value) -> R
     {
         let p: crate::live::ConnectParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
         state.live.connect(p)?;
-        *state.source.lock().unwrap() = DataSource::Live;
         let s = state.live.status();
         Ok(LiveStatusDto { feature: true, connected: s.connected, listen: s.listen, agents: s.agents })
     }
@@ -476,5 +428,180 @@ pub fn disconnect_agent(state: State<Backend>, agent_id: String) -> Result<(), S
     {
         let _ = (state, agent_id);
         Err("Agent termination requires a live controller build (`--features live`).".into())
+    }
+}
+
+// ---- operator tooling: PKI / agent config / proxies / listeners / chains ----
+// All require the `live` build (they pull in the transport / proxy crates). In a
+// demo build they return a clear error rather than fabricating success, matching
+// the honest-status rule the rest of the backend follows.
+
+/// Generate a development PKI (CA + controller cert + N client certs) on disk.
+#[tauri::command]
+pub fn generate_pki(state: State<Backend>, params: serde_json::Value) -> Result<GeneratePkiResult, String> {
+    #[cfg(feature = "live")]
+    {
+        let _ = &state;
+        let p: crate::tooling::GeneratePkiParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
+        crate::tooling::generate_pki(&p.output_dir, &p.common_name, p.validity_days, p.client_count)
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = (state, params);
+        Err("PKI generation requires the live build (`--features live`).".into())
+    }
+}
+
+/// Issue a fresh agent identity from a CA and write a self-contained agent
+/// bundle TOML (inline certs; no separate files to transfer).
+#[tauri::command]
+pub fn generate_agent_config(state: State<Backend>, params: serde_json::Value) -> Result<GenerateAgentResult, String> {
+    #[cfg(feature = "live")]
+    {
+        let _ = &state;
+        let p: crate::tooling::GenerateAgentParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
+        crate::tooling::generate_agent_config(&p.ca_cert, &p.ca_key, &p.server_addr, &p.server_name, &p.output_path)
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = (state, params);
+        Err("Agent config generation requires the live build (`--features live`).".into())
+    }
+}
+
+/// Compile a standalone agent executable with certs + controller address baked
+/// in (single file, no config to transfer). Needs a Rust toolchain + the Vyuh
+/// source tree on this machine.
+#[tauri::command]
+pub fn build_agent_binary(state: State<Backend>, params: serde_json::Value) -> Result<BuildAgentResult, String> {
+    #[cfg(feature = "live")]
+    {
+        let _ = &state;
+        let p: crate::tooling::BuildAgentParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
+        crate::tooling::build_agent_binary(&p)
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = (state, params);
+        Err("Building a standalone agent requires the live build (`--features live`).".into())
+    }
+}
+
+
+/// Start the standalone SOCKS5 proxy (local egress). Replaces any running one.
+#[tauri::command]
+pub fn start_socks5(state: State<Backend>, params: serde_json::Value) -> Result<ProxyStatus, String> {
+    #[cfg(feature = "live")]
+    {
+        let p: crate::tooling::ProxyParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
+        state.proxy_manager()?.start_socks5(&p)
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = (state, params);
+        Err("The SOCKS5 proxy requires the live build (`--features live`).".into())
+    }
+}
+
+/// Stop the standalone SOCKS5 proxy. Returns the final stats.
+#[tauri::command]
+pub fn stop_socks5(state: State<Backend>) -> Result<ProxyStatus, String> {
+    #[cfg(feature = "live")]
+    {
+        Ok(state.proxy_manager()?.stop_socks5())
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = state;
+        Err("The SOCKS5 proxy requires the live build (`--features live`).".into())
+    }
+}
+
+/// Start the standalone HTTP CONNECT proxy (local egress). Replaces any running one.
+#[tauri::command]
+pub fn start_http_proxy(state: State<Backend>, params: serde_json::Value) -> Result<ProxyStatus, String> {
+    #[cfg(feature = "live")]
+    {
+        let p: crate::tooling::ProxyParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
+        state.proxy_manager()?.start_http(&p)
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = (state, params);
+        Err("The HTTP proxy requires the live build (`--features live`).".into())
+    }
+}
+
+/// Stop the standalone HTTP CONNECT proxy. Returns the final stats.
+#[tauri::command]
+pub fn stop_http_proxy(state: State<Backend>) -> Result<ProxyStatus, String> {
+    #[cfg(feature = "live")]
+    {
+        Ok(state.proxy_manager()?.stop_http())
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = state;
+        Err("The HTTP proxy requires the live build (`--features live`).".into())
+    }
+}
+
+/// Open a reverse (agent-bound) listener on the selected agent.
+#[tauri::command]
+pub fn create_reverse_listener(
+    state: State<Backend>,
+    node_id: String,
+    remote_bind: String,
+    forward_to: String,
+) -> Result<ReverseListener, String> {
+    #[cfg(feature = "live")]
+    {
+        if state.live_connected() {
+            return state.live.open_reverse_listener(&node_id, &remote_bind, &forward_to);
+        }
+        return Err("No controller connected. Connect in Settings first.".into());
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = (state, node_id, remote_bind, forward_to);
+        Err("Reverse listeners require the live build (`--features live`).".into())
+    }
+}
+
+/// Close a reverse listener by id.
+#[tauri::command]
+pub fn close_reverse_listener(state: State<Backend>, id: String) -> Result<(), String> {
+    #[cfg(feature = "live")]
+    {
+        if state.live_connected() {
+            return state.live.close_reverse_listener(&id);
+        }
+        return Err("No controller connected.".into());
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = (state, id);
+        Err("Reverse listeners require the live build (`--features live`).".into())
+    }
+}
+
+/// Create an agent-to-agent chain (double pivot) through the upstream agent.
+#[tauri::command]
+pub fn create_agent_chain(
+    state: State<Backend>,
+    upstream_id: String,
+    downstream_id: String,
+) -> Result<AgentChainLink, String> {
+    #[cfg(feature = "live")]
+    {
+        if state.live_connected() {
+            return state.live.open_agent_chain(&upstream_id, &downstream_id);
+        }
+        return Err("No controller connected. Connect in Settings first.".into());
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        let _ = (state, upstream_id, downstream_id);
+        Err("Agent chaining requires the live build (`--features live`).".into())
     }
 }

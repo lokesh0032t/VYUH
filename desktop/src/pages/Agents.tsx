@@ -15,17 +15,13 @@ import { ConfirmDialog } from "@/components/dialogs/ConfirmDialog";
 import { OsIcon } from "@/components/common/badges";
 
 export function Agents() {
-  const { agents, tunnels, series, source, refreshFast } = useDataStore();
+  const { agents, tunnels, series, refreshFast } = useDataStore();
   const { selectedAgentId, selectAgent } = useUiStore();
   const push = useToast((s) => s.push);
 
   const doTerminate = async () => {
     setConfirmKill(false);
     if (!selected) return;
-    if (source !== "live") {
-      push({ tone: "warn", title: "Demo mode", description: "Connect a live controller (Settings) to terminate real agent sessions." });
-      return;
-    }
     try {
       await api.disconnectAgent(selected.full_id);
       push({ tone: "success", title: `${selected.name} session terminated`, description: "Control channel dropped and its tunnels closed." });

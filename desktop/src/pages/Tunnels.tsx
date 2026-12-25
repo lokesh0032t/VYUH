@@ -17,7 +17,7 @@ import { ConfirmDialog } from "@/components/dialogs/ConfirmDialog";
 import { humanBytes, humanDuration } from "@/lib/format";
 
 export function Tunnels() {
-  const { tunnels, agents, source, refreshFast } = useDataStore();
+  const { tunnels, agents, refreshFast } = useDataStore();
   const push = useToast((s) => s.push);
   const [search, setSearch] = useState("");
   const [kindFilter, setKindFilter] = useState("all");
@@ -40,10 +40,6 @@ export function Tunnels() {
   const doClose = async () => {
     setCloseOpen(false);
     if (!selected) return;
-    if (source !== "live") {
-      push({ tone: "warn", title: "Demo mode", description: "Connect a live controller (Settings) to close real tunnels." });
-      return;
-    }
     try {
       await api.closeTunnel(selected.full_id);
       push({ tone: "success", title: `Tunnel ${selected.id} closed`, description: "Data path torn down; any TUN routes removed." });
@@ -56,10 +52,6 @@ export function Tunnels() {
 
   const doCreate = async (spec: { agentId: string; kind: "socks5" | "tun"; bind: string; cidr: string }) => {
     setCreateOpen(false);
-    if (source !== "live") {
-      push({ tone: "warn", title: "Demo mode", description: "Switch to a connected live controller (Settings) to open real tunnels." });
-      return;
-    }
     try {
       const id = await api.createTunnel(spec);
       push({ tone: "success", title: `Tunnel ${id} opened`, description: `${spec.kind.toUpperCase()} via agent` });

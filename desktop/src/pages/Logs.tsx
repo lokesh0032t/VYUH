@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { Severity } from "@/types";
 
 export function Logs() {
-  const { events, source } = useDataStore();
+  const { events } = useDataStore();
   const push = useToast((s) => s.push);
   const [search, setSearch] = useState("");
   const [sev, setSev] = useState<"all" | Severity>("all");
@@ -131,7 +131,7 @@ export function Logs() {
           )}
         </Panel>
         <p className="mt-2 px-1 text-2xs text-muted-foreground">
-          {rows.length} entries · {source === "demo" ? "demonstration log" : "live controller log"}
+          {rows.length} entries · live controller log
         </p>
       </div>
     </div>

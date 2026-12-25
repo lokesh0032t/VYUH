@@ -32,7 +32,7 @@ contract is identical to the live controller.
 | **Logs** | Severity-filtered, searchable, expandable event log with export |
 | **Diagnostics** | Grouped health checks (controller, agents, tunnels, routing, network) |
 | **Configuration** | Controller, PKI/TLS, network/TUN, tunnel defaults, routing preferences |
-| **Settings** | Theme (dark default / light), density, data source, notifications, shortcuts |
+| **Settings** | Theme (dark default / light), density, controller connection, notifications, shortcuts |
 | **Help** | About, concepts, documentation links |
 
 ## Architecture
@@ -58,24 +58,27 @@ desktop/
     ├── src/
     │   ├── dto.rs            # serde DTOs (the frontend contract)
     │   ├── commands.rs       # Tauri commands + rolling metric history
-    │   ├── demo.rs           # labeled demo data built from real vyuh-core types
+    │   ├── live.rs           # embedded controller + auto-start (live feature)
+    │   ├── tooling.rs        # PKI / agent build / proxies (live feature)
     │   └── sysmon.rs         # REAL host metrics from /proc
-    └── Cargo.toml            # path-deps on ../../crates/{core,monitoring}
+    └── Cargo.toml            # path-deps on ../../crates/*
 ```
 
 The **service layer** (`src/services/api.ts`) is the single boundary between UI
-and backend. Inside Tauri it calls Rust commands over IPC; under plain Vite it
-falls back to an identical mock so the UI can be previewed in a browser.
+and backend: it calls the Rust commands over Tauri IPC. There is **no demo/mock
+mode**. Under plain Vite (browser preview with no Tauri runtime) reads return
+empty "not connected" values so the shell is navigable, and actions throw.
 
 ## Data honesty
 
-- A **DATA SOURCE badge** (DEMO / LIVE) is always visible in the header and on
-  key panels. Demonstration data is never presented as live backend state.
-- Host **CPU / memory / network** metrics are read from `/proc` and are *real*
-  in both demo and live modes (they describe the operator host).
-- Lifecycle actions (create/close tunnel, add/remove route, terminate agent)
-  are real UI flows; in demo mode they report clearly that nothing was sent to a
-  live controller.
+- The app serves **only real data** — there is no demo mode, no demo/live
+  toggle and no demo banner. When no controller is connected the UI shows a
+  "not connected" state, never fabricated inventory.
+- Host **CPU / memory / network** metrics are read from `/proc` (they describe
+  the operator host).
+- Lifecycle and tooling actions (create/close tunnel, terminate agent, generate
+  PKI, build agent, start proxy) all hit the real backend; on failure they
+  surface the backend error rather than faking success.
 
 ## Running
 
@@ -83,7 +86,7 @@ falls back to an identical mock so the UI can be previewed in a browser.
 cd desktop
 npm install
 
-# Web preview (browser, mock data)
+# Web preview (browser): UI shell only, shows "not connected" (no backend)
 npm run dev            # http://localhost:5173
 
 # Native desktop app (requires Rust + Tauri system deps)
@@ -94,24 +97,27 @@ npm run tauri build    # release bundle (deb / AppImage)
 Linux system dependencies for the Tauri build:
 `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev`.
 
-## Live controller (implemented)
+## Controller (auto-started)
 
-Built with `--features live`, the app embeds a real `vyuh_controller::Controller`:
-it binds the mTLS listener, accepts agents, and serves their real state in LIVE
-mode. Connect from **Settings → Connect controller** (or set `VYUH_CONTROLLER_LISTEN`
-/ `VYUH_CA` / `VYUH_CERT` / `VYUH_KEY` to auto-connect). Verified end-to-end — a
-real `vyuh agent` registers over mutual TLS and appears in the UI
-(`screenshots/desktop-live-overview.png`). Full detail in `BACKEND_INTEGRATION.md`.
+The app embeds a real `vyuh_controller::Controller` (the `live` feature, on by
+default). **On launch it auto-starts the controller** using a dev PKI kept in
+`~/.vyuh` (generated on first run), so you never need to run `vyuh controller`
+separately; it is stopped cleanly when the app closes. To attach an existing
+controller instead, use **Settings → Connect controller** or set
+`VYUH_CONTROLLER_LISTEN` / `VYUH_CA` / `VYUH_CERT` / `VYUH_KEY`. Set
+`VYUH_NO_AUTOSTART=1` to disable auto-start.
 
-Tunnel creation (SOCKS5 / TUN) is wired to the controller. Teardown
-(close tunnel / remove route / terminate agent) is not yet exposed by the
-controller and is reported honestly in the UI rather than faked.
+Verified end-to-end — a real `vyuh agent` registers over mutual TLS and appears
+in the UI. Full detail in `BACKEND_INTEGRATION.md`.
+
+Wired to the controller: tunnel create (SOCKS5 / TUN), close tunnel, terminate
+agent, reverse listeners, agent chaining, plus operator tooling — generate PKI,
+generate agent config, **build a standalone agent executable** (certs baked in,
+Linux or Windows), and standalone SOCKS5 / HTTP proxies.
 
 ## Distributable
 
-`npm run tauri build` produces installers for the host platform. A prebuilt
-Linux demo bundle is at `VYUH_0.1.0_amd64.deb` (install with
-`sudo dpkg -i VYUH_0.1.0_amd64.deb`).
+`npm run tauri build` produces installers for the host platform.
 
 The bundle is configured for all three desktop platforms
 (`tauri.conf.json` → `bundle.targets`: `deb`, `appimage`, `nsis`, `dmg`) with
@@ -132,14 +138,13 @@ GitHub Actions matrix (`macos-latest`, `ubuntu-22.04`, `windows-latest`) running
 Linux `.deb` is built/verified in this environment; the Windows/macOS configs
 are in place and ready but unbuilt here (no cross-toolchain), stated honestly.
 
-> Note on the `live` feature across platforms: the embedded controller lives
-> behind the `live` cargo feature, which pulls in the networking crates
-> (`vyuh-controller` → routing/netlink, TUN). Those target Linux, so
-> `--features live` is a Linux build; the default (demo) build is what you
-> bundle for Windows/macOS. Within live mode, the TUN tunnel path is
-> additionally `#[cfg(target_os = "linux")]`-gated (SOCKS5 is not). None of this
-> is faked on other platforms — the UI reports live as unavailable when the
-> feature isn't compiled in.
+> Note on platforms: the embedded controller is the default build and pulls in
+> the networking crates (`vyuh-controller` → routing/netlink, TUN), which target
+> Linux — so the functional app is a Linux build and the `.deb` is the verified
+> deliverable. Within it the TUN tunnel path is additionally
+> `#[cfg(target_os = "linux")]`-gated (SOCKS5 is not). `--no-default-features`
+> builds a minimal UI-only shell that compiles anywhere but has no backend
+> (every read shows "not connected"); it is not a shippable app.
 
 ## Keyboard shortcuts
 

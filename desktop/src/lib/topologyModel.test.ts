@@ -59,7 +59,7 @@ function route(p: Partial<Route> & { id: string; agent_id: string; network: stri
 
 describe("buildTopology", () => {
   it("has operator + controller even with no agents", () => {
-    const m = buildTopology([], [], [], "demo");
+    const m = buildTopology([], [], []);
     expect(m.nodes.map((n) => n.id)).toEqual(expect.arrayContaining(["operator", "controller"]));
     expect(m.counts.tunnelsTotal).toBe(0);
   });
@@ -72,7 +72,7 @@ describe("buildTopology", () => {
       tunnel({ id: "T-3", agent_id: "agent-1", state: "closed" }),
     ];
     const routes = [route({ id: "r1", agent_id: "agent-1", network: "10.1.0.0/24" })];
-    const m = buildTopology([a], tunnels, routes, "live");
+    const m = buildTopology([a], tunnels, routes);
     expect(m.counts.tunnelsTotal).toBe(3);
     expect(m.counts.tunnelsActive).toBe(2);
     expect(m.counts.routesTotal).toBe(1);
@@ -90,7 +90,7 @@ describe("buildTopology", () => {
       tunnel({ id: "T-1", agent_id: "agent-1" }),
       tunnel({ id: "T-2", agent_id: "agent-1" }),
     ];
-    const m = buildTopology([a], tunnels, [], "live");
+    const m = buildTopology([a], tunnels, []);
     const tun = m.edges.filter((e) => e.kind === "tunnel");
     expect(tun).toHaveLength(2);
     // both connect controller <-> same agent, so they are parallel
@@ -103,7 +103,7 @@ describe("buildTopology", () => {
   it("deduplicates networks and does not double-edge a routed network that has a route", () => {
     const a = agent({ id: "agent-1", routed_networks: ["10.1.0.0/24", "10.2.0.0/24"] });
     const routes = [route({ id: "r1", agent_id: "agent-1", network: "10.1.0.0/24" })];
-    const m = buildTopology([a], [], routes, "live");
+    const m = buildTopology([a], [], routes);
     const netNodes = m.nodes.filter((n) => n.kind === "network");
     expect(netNodes.map((n) => n.label).sort()).toEqual(["10.1.0.0/24", "10.2.0.0/24"]);
     // 10.1 has a route edge (no duplicate network edge); 10.2 only a network edge
@@ -117,7 +117,7 @@ describe("buildTopology", () => {
 
   it("drops a tunnel whose agent is absent (stale) instead of inventing a node", () => {
     const tunnels = [tunnel({ id: "T-1", agent_id: "ghost" })];
-    const m = buildTopology([], tunnels, [], "live");
+    const m = buildTopology([], tunnels, []);
     expect(m.edges.filter((e) => e.kind === "tunnel")).toHaveLength(0);
     expect(m.nodes.some((n) => n.id === "agent:ghost")).toBe(false);
     // but it is still counted in the registry total (honest count)
@@ -126,7 +126,7 @@ describe("buildTopology", () => {
 
   it("reflects offline agents and an offline controller without fabricating status", () => {
     const a = agent({ id: "agent-1", status: "offline" });
-    const m = buildTopology([a], [], [], "live", false);
+    const m = buildTopology([a], [], [], false);
     expect(m.nodes.find((n) => n.id === "controller")!.status).toBe("offline");
     expect(m.nodes.find((n) => n.id === "agent:agent-1")!.status).toBe("offline");
     expect(m.edges.find((e) => e.id === "ctl:agent-1")!.status).toBe("offline");

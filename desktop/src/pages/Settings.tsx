@@ -1,14 +1,12 @@
-import { Bell, Keyboard, Palette, Radio, ScrollText } from "lucide-react";
+import { Bell, Keyboard, Palette, ScrollText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUiStore } from "@/stores/ui";
-import { useDataStore } from "@/stores/data";
 import { useSettingsStore } from "@/stores/settings";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Panel, PanelHeader } from "@/components/common/Panel";
 import { ToggleRow } from "@/components/common/Field";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { DataSourceBadge } from "@/components/common/DataSourceBadge";
 import { ConnectController } from "@/components/settings/ConnectController";
 
 const SHORTCUTS: [string, string][] = [
@@ -23,13 +21,12 @@ const SHORTCUTS: [string, string][] = [
 
 export function Settings() {
   const { theme, setTheme, density, setDensity } = useUiStore();
-  const { source, setSource } = useDataStore();
   const { notifications, logging, patch } = useSettingsStore();
 
   return (
     <div className="flex h-full flex-col">
       <div className="shrink-0 border-b border-border px-5 py-3.5">
-        <PageHeader title="Settings" subtitle="Application appearance, data source, notifications and shortcuts." />
+        <PageHeader title="Settings" subtitle="Application appearance, controller connection, notifications and shortcuts." />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -62,18 +59,6 @@ export function Settings() {
                     <SelectItem value="compact">Compact</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-            </div>
-          </Panel>
-
-          <Panel>
-            <PanelHeader title="Data source" icon={<Radio />} actions={<DataSourceBadge source={source} />} />
-            <div className="px-4">
-              <ToggleRow label="Use live controller backend" hint="When off, the UI shows clearly-labeled demonstration data. Live mode requires a controller attached to this build.">
-                <Switch checked={source === "live"} onCheckedChange={(v) => setSource(v ? "live" : "demo")} />
-              </ToggleRow>
-              <div className="rounded-md border border-border bg-muted/20 px-2.5 py-2 text-2xs text-muted-foreground">
-                Host CPU / memory / network metrics are read from the operator host and are real in both modes.
               </div>
             </div>
           </Panel>

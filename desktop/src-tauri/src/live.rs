@@ -202,6 +202,47 @@ impl LiveState {
         }
     }
 
+    /// Auto-start an embedded controller at launch using a dev PKI kept in
+    /// `~/.vyuh` (generated on first run). This is what lets the GUI work
+    /// end-to-end without the operator running `vyuh controller` separately.
+    /// `VYUH_CONTROLLER_LISTEN` overrides the default listen address. Returns
+    /// true if a controller was started. Skipped when one is already connected.
+    pub fn auto_start(&self) -> bool {
+        if self.is_connected() {
+            return false;
+        }
+        let listen = std::env::var("VYUH_CONTROLLER_LISTEN")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "127.0.0.1:11601".to_string());
+        let dir = crate::tooling::default_pki_dir();
+        let (ca, cert, key) = match crate::tooling::ensure_dev_pki(&dir) {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::warn!(error = %e, "auto-start: dev PKI setup failed");
+                return false;
+            }
+        };
+        let params = ConnectParams {
+            listen,
+            ca_cert: ca,
+            cert,
+            key,
+            max_agents: 64,
+            heartbeat_secs: 15,
+        };
+        match self.connect(params) {
+            Ok(()) => {
+                tracing::info!(pki = %dir.display(), "auto-started embedded controller");
+                true
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "auto-start: controller connect failed");
+                false
+            }
+        }
+    }
+
     fn with<T>(&self, f: impl FnOnce(&Live) -> T) -> Option<T> {
         self.inner.lock().unwrap().as_ref().map(f)
     }
@@ -221,7 +262,6 @@ impl LiveState {
             let snap = l.controller.snapshot();
             let online = snap.agents.iter().filter(|a| a.status == AgentStatus::Connected).count() as u32;
             ClusterStatus {
-                source: DataSource::Live,
                 controller_online: true,
                 controller_addr: l.listen.clone(),
                 controller_version: env!("CARGO_PKG_VERSION").into(),
@@ -352,6 +392,85 @@ impl LiveState {
         let aid = resolve_agent(&live.controller.snapshot(), agent_id).ok_or("agent not found")?;
         live.controller.disconnect_agent(aid).map_err(|e| e.to_string())
     }
+
+    // ---- reverse listeners & agent chaining -------------------------------
+
+    /// Open a reverse (agent-bound) listener: the selected agent binds
+    /// `remote_bind` in its own network and relays each accepted connection
+    /// back to `forward_to` (an operator-side address). Returns the new
+    /// listener descriptor.
+    pub fn open_reverse_listener(
+        &self,
+        node_id: &str,
+        remote_bind: &str,
+        forward_to: &str,
+    ) -> Result<ReverseListener, String> {
+        let mut guard = self.inner.lock().unwrap();
+        let live = guard.as_mut().ok_or("no controller connected")?;
+        let snap = live.controller.snapshot();
+        let aid = resolve_agent(&snap, node_id).ok_or("agent not found")?;
+        let node_name = agent_name(&snap, &aid);
+        let tid = live
+            .rt
+            .block_on(live.controller.open_listener_tunnel(aid, remote_bind, forward_to))
+            .map_err(|e| e.to_string())?;
+        Ok(ReverseListener {
+            id: tid.short(),
+            node_id: aid.short(),
+            node_name,
+            remote_bind: remote_bind.to_string(),
+            forward_to: forward_to.to_string(),
+            // Reverse-listener bytes are not metered yet (controller stats = 0).
+            connections: 0,
+        })
+    }
+
+    /// Close a reverse listener (or any tunnel) by its id — accepts the short
+    /// or full id form, same as `close_tunnel`.
+    pub fn close_reverse_listener(&self, id: &str) -> Result<(), String> {
+        self.close_tunnel(id)
+    }
+
+    /// Set up agent-to-agent chaining (double pivot): the upstream agent binds
+    /// a relay port that forwards back to the controller's own agent listener,
+    /// so a downstream agent — one that cannot reach the controller directly —
+    /// can connect through the upstream and register as a normal agent.
+    ///
+    /// The frontend supplies only the two agents; the upstream relay is bound
+    /// on `0.0.0.0:<controller-port>` so a downstream agent configured for the
+    /// same controller port reaches it.
+    pub fn open_agent_chain(
+        &self,
+        upstream_id: &str,
+        downstream_id: &str,
+    ) -> Result<AgentChainLink, String> {
+        let mut guard = self.inner.lock().unwrap();
+        let live = guard.as_mut().ok_or("no controller connected")?;
+        let snap = live.controller.snapshot();
+        let up = resolve_agent(&snap, upstream_id).ok_or("upstream agent not found")?;
+        let upstream_name = agent_name(&snap, &up);
+        // Downstream may not have registered yet; fall back to the given id.
+        let (downstream_disp_id, downstream_name) = match resolve_agent(&snap, downstream_id) {
+            Some(d) => (d.short(), agent_name(&snap, &d)),
+            None => (downstream_id.to_string(), downstream_id.to_string()),
+        };
+
+        let port = live.listen.rsplit(':').next().and_then(|p| p.parse::<u16>().ok()).unwrap_or(11601);
+        let listen_on_agent = format!("0.0.0.0:{port}");
+
+        let tid = live
+            .rt
+            .block_on(live.controller.open_agent_chain(up, &listen_on_agent))
+            .map_err(|e| e.to_string())?;
+        Ok(AgentChainLink {
+            id: tid.short(),
+            upstream_id: up.short(),
+            upstream_name,
+            downstream_id: downstream_disp_id,
+            downstream_name,
+            hops: 2,
+        })
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -368,6 +487,16 @@ fn resolve_agent(snap: &RegistrySnapshot, id: &str) -> Option<AgentId> {
         .iter()
         .find(|a| a.agent_id.short() == id || a.agent_id.to_string() == id)
         .map(|a| a.agent_id)
+}
+
+/// Display name for an agent: its operator label, else its hostname, else the
+/// short id.
+fn agent_name(snap: &RegistrySnapshot, aid: &AgentId) -> String {
+    snap.agents
+        .iter()
+        .find(|a| &a.agent_id == aid)
+        .map(|a| a.label.clone().unwrap_or_else(|| a.metadata.hostname.clone()))
+        .unwrap_or_else(|| aid.short())
 }
 
 fn status_str(s: AgentStatus) -> &'static str {

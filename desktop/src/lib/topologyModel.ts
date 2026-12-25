@@ -15,7 +15,7 @@
 //  - Stable ids: agent:<short>, net:<cidr>, tun:<full_id>, rt:<route.id>,
 //    ctl:<short>, plus the fixed "operator"/"controller" nodes.
 
-import type { Agent, Tunnel, Route, DataSource } from "@/types";
+import type { Agent, Tunnel, Route } from "@/types";
 
 export type TopoNodeKind = "operator" | "controller" | "agent" | "network";
 export type TopoEdgeKind = "control" | "tunnel" | "route" | "network";
@@ -66,7 +66,6 @@ export interface TopologyCounts {
 }
 
 export interface TopologyModel {
-  source: DataSource;
   nodes: GraphNode[];
   edges: GraphEdge[];
   counts: TopologyCounts;
@@ -134,7 +133,6 @@ export function buildTopology(
   agents: Agent[],
   tunnels: Tunnel[],
   routes: Route[],
-  source: DataSource,
   controllerOnline = true,
 ): TopologyModel {
   const nodes: GraphNode[] = [];
@@ -278,5 +276,5 @@ export function buildTopology(
     networks: networks.size,
   };
 
-  return { source, nodes, edges, counts };
+  return { nodes, edges, counts };
 }

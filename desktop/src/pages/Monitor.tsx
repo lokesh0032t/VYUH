@@ -18,7 +18,6 @@ import { useDataStore } from "@/stores/data";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Panel, PanelHeader } from "@/components/common/Panel";
 import { StatTile } from "@/components/common/StatTile";
-import { DataSourceBadge } from "@/components/common/DataSourceBadge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { humanBytes, humanRate } from "@/lib/format";
 import type { MetricPoint } from "@/types";
@@ -47,7 +46,7 @@ function toClock(t: number) {
 }
 
 export function Monitor() {
-  const { series, stats, tunnels, source } = useDataStore();
+  const { series, stats, tunnels } = useDataStore();
   const [range, setRange] = useState("60");
 
   const take = (arr: MetricPoint[] = []) => {
@@ -74,7 +73,6 @@ export function Monitor() {
           subtitle="Host resources and tunnel throughput over time."
           actions={
             <>
-              <DataSourceBadge source={source} />
               <Tabs value={range} onValueChange={setRange}>
                 <TabsList>
                   <TabsTrigger value="30">30s</TabsTrigger>

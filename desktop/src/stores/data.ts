@@ -3,7 +3,6 @@ import { api } from "@/services/api";
 import type {
   Agent,
   ClusterStatus,
-  DataSource,
   DiagnosticCheck,
   EventItem,
   MonitorSeries,
@@ -14,7 +13,6 @@ import type {
 } from "@/types";
 
 interface DataState {
-  source: DataSource;
   cluster: ClusterStatus | null;
   agents: Agent[];
   tunnels: Tunnel[];
@@ -28,11 +26,9 @@ interface DataState {
   lastUpdated: number;
   refreshSlow: () => Promise<void>;
   refreshFast: () => Promise<void>;
-  setSource: (s: DataSource) => Promise<void>;
 }
 
-export const useDataStore = create<DataState>((set, get) => ({
-  source: "demo",
+export const useDataStore = create<DataState>((set) => ({
   cluster: null,
   agents: [],
   tunnels: [],
@@ -47,15 +43,14 @@ export const useDataStore = create<DataState>((set, get) => ({
 
   // Topology / routes / diagnostics / events change less often.
   refreshSlow: async () => {
-    const [source, agents, routes, events, topology, diagnostics] = await Promise.all([
-      api.getDataSource(),
+    const [agents, routes, events, topology, diagnostics] = await Promise.all([
       api.listAgents(),
       api.listRoutes(),
       api.listEvents(),
       api.getTopology(),
       api.getDiagnostics(),
     ]);
-    set({ source, agents, routes, events, topology, diagnostics });
+    set({ agents, routes, events, topology, diagnostics });
   },
 
   // Cluster status, tunnels (traffic), host stats + series tick every second.
@@ -67,12 +62,5 @@ export const useDataStore = create<DataState>((set, get) => ({
     ]);
     const series = await api.getMonitorSeries();
     set({ cluster, tunnels, stats, series, loaded: true, lastUpdated: Date.now() });
-  },
-
-  setSource: async (s) => {
-    await api.setDataSource(s);
-    set({ source: s });
-    await get().refreshSlow();
-    await get().refreshFast();
   },
 }));
