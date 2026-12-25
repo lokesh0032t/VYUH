@@ -1,0 +1,173 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+   VYUH design tokens
+   Dark graphite is the default; light theme under :root (no .dark)
+   Status colors are muted and consistent in both themes.
+   ============================================================ */
+
+@layer base {
+  :root {
+    /* Light theme */
+    --background: 210 24% 97%;
+    --foreground: 220 22% 16%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 22% 16%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 22% 16%;
+    --panel: 210 22% 99%;
+    --panel-foreground: 220 18% 24%;
+    --primary: 158 42% 34%;
+    --primary-foreground: 150 40% 97%;
+    --secondary: 214 20% 92%;
+    --secondary-foreground: 220 22% 20%;
+    --muted: 214 20% 93%;
+    --muted-foreground: 218 12% 44%;
+    --accent: 214 24% 90%;
+    --accent-foreground: 220 22% 18%;
+    --destructive: 0 62% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 216 16% 85%;
+    --input: 216 16% 82%;
+    --ring: 158 42% 40%;
+
+    --online: 150 46% 38%;
+    --offline: 2 64% 52%;
+    --warn: 36 78% 46%;
+    --info: 205 60% 48%;
+    --rx: 158 42% 42%;
+    --tx: 205 58% 50%;
+
+    --grid-line: 220 18% 88%;
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    /* Dark graphite / charcoal */
+    --background: 220 16% 7%;
+    --foreground: 210 16% 88%;
+    --card: 220 15% 9.5%;
+    --card-foreground: 210 16% 88%;
+    --popover: 220 16% 10%;
+    --popover-foreground: 210 16% 90%;
+    --panel: 221 15% 11%;
+    --panel-foreground: 212 14% 72%;
+    --primary: 152 40% 46%;
+    --primary-foreground: 150 30% 8%;
+    --secondary: 218 12% 16%;
+    --secondary-foreground: 210 14% 84%;
+    --muted: 218 12% 15%;
+    --muted-foreground: 215 12% 56%;
+    --accent: 218 14% 18%;
+    --accent-foreground: 210 16% 88%;
+    --destructive: 0 56% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 218 12% 19%;
+    --input: 218 12% 22%;
+    --ring: 152 40% 48%;
+
+    --online: 148 44% 50%;
+    --offline: 2 62% 58%;
+    --warn: 38 80% 56%;
+    --info: 203 58% 58%;
+    --rx: 148 44% 52%;
+    --tx: 203 58% 60%;
+
+    --grid-line: 218 13% 13%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow: hidden;
+  }
+
+  /* Subtle technical grid backdrop used by the workspace */
+  .vyuh-grid {
+    background-image:
+      linear-gradient(hsl(var(--grid-line) / 0.5) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(var(--grid-line) / 0.5) 1px, transparent 1px);
+    background-size: 28px 28px;
+    background-position: -1px -1px;
+  }
+
+  /* Thin, restrained scrollbars */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 6px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground) / 0.4);
+    background-clip: content-box;
+  }
+
+  /* Tabular numerals for metric columns */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .vyuh-section-title {
+    @apply text-2xs font-semibold uppercase tracking-[0.14em] text-muted-foreground;
+  }
+  .vyuh-divider {
+    @apply h-px w-full bg-border;
+  }
+}
+
+/* React Flow theming to match the graphite palette */
+.react-flow__attribution {
+  display: none;
+}
+.react-flow__background {
+  background: hsl(var(--background));
+}
+.react-flow__controls {
+  box-shadow: none !important;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.react-flow__controls-button {
+  background: hsl(var(--card)) !important;
+  border-bottom: 1px solid hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+.react-flow__controls-button:hover {
+  background: hsl(var(--accent)) !important;
+}
+.react-flow__controls-button svg {
+  fill: hsl(var(--muted-foreground));
+}
+
+/* Compact density: tighten table rows and list paddings. Applied via a root
+   class set from the UI store (persisted preference). */
+.density-compact table td {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+.density-compact table th {
+  height: 1.5rem;
+}

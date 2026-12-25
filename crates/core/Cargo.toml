@@ -1,0 +1,13 @@
+[package]
+name = "vyuh-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shared core types for the Vyuh pivoting framework"
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+time.workspace = true

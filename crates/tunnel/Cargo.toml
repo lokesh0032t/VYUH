@@ -1,0 +1,29 @@
+[package]
+name = "vyuh-tunnel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Vyuh multi-tunnel engine: stream multiplexing over the agent connection"
+
+[dependencies]
+vyuh-core.workspace = true
+vyuh-protocol.workspace = true
+vyuh-socks5.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+smoltcp = { version = "0.14", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "socket-tcp", "socket-udp"] }
+socket2 = "0.6"
+
+[dev-dependencies]
+tokio = { workspace = true }
+vyuh-tun.workspace = true
+serde_json.workspace = true
+
+[[bench]]
+name = "pivot_bench"
+harness = false

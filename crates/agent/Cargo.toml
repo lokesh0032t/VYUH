@@ -1,0 +1,30 @@
+[package]
+name = "vyuh-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Vyuh agent: secure controller connection, registration, heartbeats"
+
+[dependencies]
+if-addrs = "0.16"
+vyuh-core.workspace = true
+vyuh-protocol.workspace = true
+vyuh-transport.workspace = true
+vyuh-config.workspace = true
+vyuh-tunnel.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+rustls-pki-types.workspace = true
+ring.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+
+# For the standalone cross-platform agent binary (`vyuh-agent`).
+anyhow.workspace = true
+clap.workspace = true
+tracing-subscriber.workspace = true
+
+[[bin]]
+name = "vyuh-agent"
+path = "src/bin/vyuh-agent.rs"

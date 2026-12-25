@@ -1,0 +1,24 @@
+[package]
+name = "vyuh-routing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Vyuh routing subsystem (skeleton)"
+
+[dependencies]
+vyuh-core.workspace = true
+serde.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tokio = { workspace = true }
+rtnetlink = "0.24"
+futures = "0.3"
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { workspace = true }
+vyuh-tun.workspace = true
+vyuh-core.workspace = true

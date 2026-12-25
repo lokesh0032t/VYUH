@@ -1,0 +1,35 @@
+# Rust build output
+target/
+*.exe
+*.pdb
+*.rlib
+*.rs.bk
+
+# Node / desktop frontend. The top-level dist/ holds the release packages and
+# is tracked on purpose, so only the frontend build output is ignored.
+node_modules/
+/desktop/dist/
+/desktop/src-tauri/gen/
+*.tsbuildinfo
+npm-debug.log*
+
+# Generated PKI, private keys and agent bundles. Never commit these.
+*.key
+*.pem
+*.p12
+/vyuh-pki/
+/lab/
+agent-bundle*.toml
+.env
+.env.*
+
+# Runtime files
+*.log
+*.pid
+
+# Editor / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

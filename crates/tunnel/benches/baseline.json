@@ -1,0 +1,37 @@
+{
+  "benchmarks": {
+    "mux_overhead": {
+      "mux_stream_mb_per_s": 656.41,
+      "overhead_pct": 89.0,
+      "raw_duplex_mb_per_s": 6339.13
+    },
+    "mux_stream_throughput": {
+      "chunk_bytes": 65536,
+      "mb_per_s": 656.41,
+      "payload_mb": 64
+    },
+    "socks5_connect_latency": {
+      "iters": 500,
+      "mean_us": 181.72,
+      "p50_us": 180.88,
+      "p99_us": 273.01,
+      "path": "SOCKS5 CONNECT via TunnelConnector -> mux -> agent -> local sink"
+    },
+    "tunnel_tcp_throughput": {
+      "mb_per_s": 680.58,
+      "path": "controller -> mux -> agent serve_egress -> local sink",
+      "payload_mb": 64
+    },
+    "tunnel_udp_throughput": {
+      "datagram_bytes": 1200,
+      "datagrams_per_s": 68715.65,
+      "datagrams_received": 4000,
+      "datagrams_sent": 4000,
+      "mb_per_s": 78.64,
+      "path": "SOCKS5 UDP ASSOCIATE -> mux -> agent -> local UDP echo"
+    }
+  },
+  "generated_at_unix": 1798151233,
+  "schema": "vyuh-bench/1",
+  "transport": "in-memory mux duplex (no TLS)"
+}

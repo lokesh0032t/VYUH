@@ -1,0 +1,20 @@
+[package]
+name = "vyuh-tun"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "TUN virtual interface management for Vyuh (Linux)"
+
+[dependencies]
+vyuh-core.workspace = true
+serde.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { workspace = true }

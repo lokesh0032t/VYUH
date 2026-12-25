@@ -1,0 +1,50 @@
+[package]
+name = "vyuh-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Vyuh command-line interface (the `vyuh` binary)"
+
+[[bin]]
+name = "vyuh"
+path = "src/main.rs"
+
+# RPM packaging (via `cargo generate-rpm -p crates/cli`). Binaries are taken
+# from a per-arch staging directory (../../target/pkgstage/, populated by the
+# packaging step with the right-arch stripped binaries) and the package arch is
+# set explicitly with `--arch`, so the same metadata builds both x86_64 and
+# aarch64 RPMs. Paths are relative to this crate's manifest directory.
+[package.metadata.generate-rpm]
+name = "vyuh"
+summary = "Network pivoting and tunneling framework for authorized security testing"
+assets = [
+    { source = "../../target/pkgstage/vyuh", dest = "/usr/bin/vyuh", mode = "0755" },
+    { source = "../../target/pkgstage/vyuh-agent", dest = "/usr/bin/vyuh-agent", mode = "0755" },
+    { source = "../../LICENSE", dest = "/usr/share/doc/vyuh/LICENSE", mode = "0644" },
+    { source = "../../README.md", dest = "/usr/share/doc/vyuh/README.md", mode = "0644", doc = true },
+]
+
+[dependencies]
+vyuh-tun.workspace = true
+vyuh-core.workspace = true
+vyuh-config.workspace = true
+vyuh-controller.workspace = true
+vyuh-protocol.workspace = true
+vyuh-agent.workspace = true
+vyuh-transport.workspace = true
+vyuh-socks5.workspace = true
+vyuh-http-proxy.workspace = true
+vyuh-tui.workspace = true
+tokio.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow = { workspace = true }
+uuid.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

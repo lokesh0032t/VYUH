@@ -1,0 +1,19 @@
+[package]
+name = "vyuh-http-proxy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "HTTP CONNECT forward-proxy server for Vyuh tunnels"
+
+[dependencies]
+vyuh-socks5.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true }
+vyuh-tunnel.workspace = true
+vyuh-protocol.workspace = true
+vyuh-core.workspace = true
