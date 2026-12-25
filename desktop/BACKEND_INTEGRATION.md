@@ -88,7 +88,12 @@ its baked-in config when run with no `--config`.
   for ring's C build. The repo's `.cargo/config.toml` sets the linker.
 
 Requires a Rust toolchain and the Vyuh source tree on the machine running the
-app (dev/operator workstation). `VYUH_SRC_ROOT` overrides source-tree discovery.
+app (dev/operator workstation). `src-tauri/src/agent_source.rs` finds both. The
+"Vyuh source folder" field on the page wins; when it is empty, `VYUH_SRC_ROOT` is
+tried, then the folder the app was built from, then usual places such as the home
+folder, `~/Downloads` and `/opt`. An app started from the menu or with `sudo`
+does not see variables exported in a terminal, so prefer the field. Build output
+goes to `~/.vyuh/agent-build`, not the checkout.
 There is **no obfuscation or packing** — an ordinary release build.
 
 ## Running live manually

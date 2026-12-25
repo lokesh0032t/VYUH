@@ -202,6 +202,8 @@ export interface BuildAgentParams {
   serverName: string;
   target: "linux" | "windows";
   outputPath: string;
+  /** Folder holding the Vyuh source; empty lets the backend look for it. */
+  srcRoot: string;
 }
 
 export interface BuildAgentResult {

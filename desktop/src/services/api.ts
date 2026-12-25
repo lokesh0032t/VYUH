@@ -161,6 +161,12 @@ export const api = {
     throw new Error(NATIVE_ONLY);
   },
 
+  /** The Vyuh source folder found on this machine; rejects if there is none. */
+  async findAgentSource(): Promise<string> {
+    if (isTauri()) return invoke<string>("find_agent_source");
+    throw new Error(NATIVE_ONLY);
+  },
+
   async startSocks5(params: ProxyParams): Promise<ProxyStatus> {
     if (isTauri()) return invoke<ProxyStatus>("start_socks5", { params });
     throw new Error(NATIVE_ONLY);

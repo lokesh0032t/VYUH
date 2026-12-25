@@ -1,5 +1,7 @@
 //! VYUH desktop backend (Tauri 2).
 
+#[cfg(feature = "live")]
+mod agent_source;
 mod commands;
 mod dto;
 #[cfg(feature = "live")]
@@ -36,6 +38,7 @@ pub fn run() {
             commands::generate_pki,
             commands::generate_agent_config,
             commands::build_agent_binary,
+            commands::find_agent_source,
             commands::start_socks5,
             commands::stop_socks5,
             commands::start_http_proxy,

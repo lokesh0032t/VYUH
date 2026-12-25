@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, FileCog, Hammer, Package, UserPlus } from "lucide-react";
 import { api } from "@/services/api";
 import { useToast } from "@/stores/toast";
@@ -16,6 +16,8 @@ import { humanBytes } from "@/lib/format";
 type Mode = "config" | "binary";
 type Target = "linux" | "windows";
 
+const SRC_ROOT_KEY = "vyuh-src-root";
+
 type Result =
   | { kind: "config"; path: string; bytes: number }
   | { kind: "binary"; path: string; bytes: number; target: string; agentId: string };
@@ -29,8 +31,28 @@ export function GenerateAgent() {
   const [serverName, setServerName] = useState("vyuh-controller");
   const [outputPath, setOutputPath] = useState("./agent-config.toml");
   const [target, setTarget] = useState<Target>("linux");
+  const [srcRoot, setSrcRoot] = useState(() => localStorage.getItem(SRC_ROOT_KEY) ?? "");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
+
+  // Fill in the source folder found on this machine unless one was entered.
+  useEffect(() => {
+    if (localStorage.getItem(SRC_ROOT_KEY)) return;
+    let active = true;
+    api
+      .findAgentSource()
+      .then((found) => active && setSrcRoot((current) => current || found))
+      .catch(() => {}); // Left empty; building explains what is missing.
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const changeSrcRoot = (value: string) => {
+    setSrcRoot(value);
+    if (value.trim()) localStorage.setItem(SRC_ROOT_KEY, value.trim());
+    else localStorage.removeItem(SRC_ROOT_KEY);
+  };
 
   const setModeAndDefaults = (m: Mode) => {
     setMode(m);
@@ -69,6 +91,7 @@ export function GenerateAgent() {
           serverName: serverName.trim(),
           target,
           outputPath: outputPath.trim(),
+          srcRoot: srcRoot.trim(),
         });
         setResult({ kind: "binary", ...res });
         push({ tone: "success", title: "Agent binary built", description: `Standalone ${res.target} agent written to ${res.path}.` });
@@ -123,6 +146,11 @@ export function GenerateAgent() {
                       <SelectItem value="windows">Windows (x86-64, .exe)</SelectItem>
                     </SelectContent>
                   </Select>
+                </Field>
+              )}
+              {mode === "binary" && (
+                <Field label="Vyuh source folder" hint="Your clone of the Vyuh repo: the folder that contains Cargo.toml and crates/. Leave empty to search for it.">
+                  <Input value={srcRoot} onChange={(e) => changeSrcRoot(e.target.value)} className="font-mono" placeholder="~/VYUH" />
                 </Field>
               )}
               <Field label="Output file path">

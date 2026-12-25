@@ -479,8 +479,9 @@ pub fn generate_agent_config(state: State<Backend>, params: serde_json::Value) -
 
 /// Compile a standalone agent executable with certs + controller address baked
 /// in (single file, no config to transfer). Needs a Rust toolchain + the Vyuh
-/// source tree on this machine.
-#[tauri::command]
+/// source tree on this machine. Runs off the main thread: a build takes minutes
+/// and would otherwise freeze the window.
+#[tauri::command(async)]
 pub fn build_agent_binary(state: State<Backend>, params: serde_json::Value) -> Result<BuildAgentResult, String> {
     #[cfg(feature = "live")]
     {
@@ -495,6 +496,19 @@ pub fn build_agent_binary(state: State<Backend>, params: serde_json::Value) -> R
     }
 }
 
+/// The Vyuh source folder a standalone build would use, so the GUI can show it.
+#[tauri::command(async)]
+pub fn find_agent_source() -> Result<String, String> {
+    #[cfg(feature = "live")]
+    {
+        use crate::agent_source::{find_src_root, SearchEnv};
+        find_src_root("", &SearchEnv::from_process()).map(|p| p.to_string_lossy().into_owned())
+    }
+    #[cfg(not(feature = "live"))]
+    {
+        Err("Building a standalone agent requires the live build (`--features live`).".into())
+    }
+}
 
 /// Start the standalone SOCKS5 proxy (local egress). Replaces any running one.
 #[tauri::command]

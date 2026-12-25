@@ -8,6 +8,16 @@ tracked separately in `docs/PROTOCOL.md`.
 
 Protocol version: 1.1
 
+### Fixed — standalone agent build could not find the source (2026-12-25)
+- The desktop app relied on `VYUH_SRC_ROOT`, which it cannot see when started
+  from the menu or with `sudo`. Generate Agent now has a "Vyuh source folder"
+  field, filled in automatically when the source is in a usual place, and errors
+  say which path was tried. `cargo` is also found in `~/.cargo/bin` when it is
+  not on `PATH`.
+- Source too old to embed the agent settings is refused instead of producing an
+  agent that cannot connect.
+- The window no longer freezes while an agent is being built.
+
 ### Fixed — known GUI & backend bugs (2026-12-25)
 - **Agent "Terminate" now actually ends the session.** The desktop Terminate
   action called the controller's *abrupt* `disconnect_agent`, which only dropped

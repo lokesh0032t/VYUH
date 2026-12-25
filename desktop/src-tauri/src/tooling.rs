@@ -22,6 +22,7 @@ use vyuh_http_proxy::HttpProxyServer;
 use vyuh_socks5::{DirectConnector, Socks5Server};
 use vyuh_transport::{generate_dev_pki, issue_agent_cert};
 
+use crate::agent_source::{find_cargo, find_src_root, SearchEnv};
 use crate::dto::{BuildAgentResult, GenerateAgentResult, GeneratePkiResult, ProxyStatus};
 
 // ---- path helpers -----------------------------------------------------------
@@ -41,7 +42,7 @@ fn expand_home(p: &str) -> PathBuf {
     PathBuf::from(p)
 }
 
-fn home_dir() -> Option<PathBuf> {
+pub(crate) fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
@@ -229,37 +230,9 @@ pub struct BuildAgentParams {
     /// "linux" or "windows".
     pub target: String,
     pub output_path: String,
-}
-
-/// Locate the Vyuh source tree (the directory containing `crates/agent`). Needed
-/// to invoke `cargo build` on the agent. `VYUH_SRC_ROOT` overrides the search.
-fn find_src_root() -> Option<PathBuf> {
-    let has_agent = |d: &Path| d.join("crates/agent/Cargo.toml").exists();
-    if let Ok(r) = std::env::var("VYUH_SRC_ROOT") {
-        let p = PathBuf::from(r);
-        if has_agent(&p) {
-            return Some(p);
-        }
-    }
-    let mut starts: Vec<PathBuf> = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        starts.push(cwd);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(d) = exe.parent() {
-            starts.push(d.to_path_buf());
-        }
-    }
-    for start in starts {
-        let mut dir: Option<&Path> = Some(start.as_path());
-        while let Some(d) = dir {
-            if has_agent(d) {
-                return Some(d.to_path_buf());
-            }
-            dir = d.parent();
-        }
-    }
-    None
+    /// Folder holding the Vyuh source; empty means look for it.
+    #[serde(default)]
+    pub src_root: String,
 }
 
 /// Compile a standalone agent executable with the controller address and TLS
@@ -281,10 +254,12 @@ pub fn build_agent_binary(p: &BuildAgentParams) -> Result<BuildAgentResult, Stri
         other => return Err(format!("unsupported target '{other}' (use linux or windows)")),
     };
 
-    let root = find_src_root().ok_or_else(|| {
-        "could not locate the Vyuh source tree (crates/agent). Set VYUH_SRC_ROOT to the repo root."
-            .to_string()
-    })?;
+    let search_env = SearchEnv::from_process();
+    let root = find_src_root(&p.src_root, &search_env)?;
+    let cargo = find_cargo(&search_env)?;
+    // Build outside the checkout: it may be read-only, or owned by another user
+    // when the app runs under sudo.
+    let target_dir = default_pki_dir().join("agent-build");
 
     // Issue a fresh agent identity from the CA to embed in this binary.
     let issued =
@@ -295,7 +270,7 @@ pub fn build_agent_binary(p: &BuildAgentParams) -> Result<BuildAgentResult, Stri
         p.server_name.trim()
     };
 
-    let mut cmd = Command::new("cargo");
+    let mut cmd = Command::new(&cargo.bin);
     cmd.current_dir(&root)
         .args([
             "build",
@@ -306,7 +281,10 @@ pub fn build_agent_binary(p: &BuildAgentParams) -> Result<BuildAgentResult, Stri
             "--release",
             "--target",
             triple,
+            "--target-dir",
         ])
+        .arg(&target_dir)
+        .env("PATH", &cargo.path_var)
         .env("VYUH_EMBED_CONTROLLER", &p.server_addr)
         .env("VYUH_EMBED_SERVER_NAME", server_name)
         .env("VYUH_EMBED_CA", &ca_cert_pem)
@@ -318,9 +296,12 @@ pub fn build_agent_binary(p: &BuildAgentParams) -> Result<BuildAgentResult, Stri
     if triple == "x86_64-pc-windows-gnu" && std::env::var_os("CC_x86_64_pc_windows_gnu").is_none() {
         cmd.env("CC_x86_64_pc_windows_gnu", "x86_64-w64-mingw32-gcc");
     }
+    if let (Some(dir), None) = (&cargo.rustup_home, std::env::var_os("RUSTUP_HOME")) {
+        cmd.env("RUSTUP_HOME", dir);
+    }
     let out = cmd
         .output()
-        .map_err(|e| format!("running cargo (is Rust installed?): {e}"))?;
+        .map_err(|e| format!("running {}: {e}", cargo.bin.display()))?;
 
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -330,8 +311,7 @@ pub fn build_agent_binary(p: &BuildAgentParams) -> Result<BuildAgentResult, Stri
         return Err(format!("cargo build failed for {triple}:\n{}", tail.join("\n")));
     }
 
-    let built = root
-        .join("target")
+    let built = target_dir
         .join(triple)
         .join("release")
         .join(format!("vyuh-agent{ext}"));
