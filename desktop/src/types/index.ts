@@ -163,9 +163,75 @@ export type ScreenId =
   | "monitor"
   | "logs"
   | "diagnostics"
+  | "generate_pki"
+  | "generate_agent"
+  | "socks5"
+  | "http_proxy"
+  | "reverse_listener"
+  | "agent_chain"
   | "configuration"
   | "settings"
   | "help";
+
+// ---- Tooling DTOs (frontend placeholders; wired to Rust commands later) ----
+
+export interface GeneratePkiParams {
+  outputDir: string;
+  commonName: string;
+  validityDays: number;
+  clientCount: number;
+}
+
+export interface GeneratePkiResult {
+  files: string[];
+}
+
+export interface GenerateAgentParams {
+  caCert: string;
+  caKey: string;
+  serverAddr: string;
+  serverName: string;
+  outputPath: string;
+}
+
+export interface GenerateAgentResult {
+  path: string;
+  bytes: number;
+}
+
+export interface ProxyParams {
+  listen: string;
+  port: number;
+  authEnabled: boolean;
+  username: string;
+  password: string;
+}
+
+export interface ProxyStatus {
+  running: boolean;
+  listen: string;
+  connections: number;
+  bytes_in: number;
+  bytes_out: number;
+}
+
+export interface ReverseListener {
+  id: string;
+  node_id: string;
+  node_name: string;
+  remote_bind: string;
+  forward_to: string;
+  connections: number;
+}
+
+export interface AgentChainLink {
+  id: string;
+  upstream_id: string;
+  upstream_name: string;
+  downstream_id: string;
+  downstream_name: string;
+  hops: number;
+}
 
 export interface LiveStatus {
   feature: boolean; // built with the `live` feature?
