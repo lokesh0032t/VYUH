@@ -4375,7 +4375,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-config"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "thiserror 2.0.24",
@@ -4385,7 +4385,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-controller"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustls-pki-types",
  "thiserror 2.0.24",
@@ -4405,7 +4405,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "thiserror 2.0.24",
@@ -4415,7 +4415,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4438,7 +4438,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-http-proxy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror 2.0.24",
  "tokio",
@@ -4448,7 +4448,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-monitoring"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "tracing",
@@ -4457,7 +4457,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "postcard",
  "serde",
@@ -4468,7 +4468,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-routing"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures",
  "libc",
@@ -4482,7 +4482,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-socks5"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "thiserror 2.0.24",
@@ -4493,7 +4493,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-transport"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rcgen",
  "rustls",
@@ -4510,7 +4510,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-tun"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "serde",
@@ -4522,7 +4522,7 @@ dependencies = [
 
 [[package]]
 name = "vyuh-tunnel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "serde",
